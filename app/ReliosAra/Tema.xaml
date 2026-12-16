@@ -537,7 +537,8 @@
     <Setter Property="Background" Value="{StaticResource Kart2}"/>
     <Setter Property="BorderBrush" Value="{StaticResource DugmeKenar}"/>
     <Setter Property="BorderThickness" Value="1"/>
-    <Setter Property="Padding" Value="44,0,40,0"/>
+    <!-- Kenar boşluğu şablonda: TextBox kendi Padding'ini metne ayrıca uyguladığı için burada 0 (yoksa iki kez kayar). -->
+    <Setter Property="Padding" Value="0"/>
     <Setter Property="Height" Value="48"/>
     <Setter Property="VerticalContentAlignment" Value="Center"/>
     <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
@@ -546,7 +547,7 @@
         <ControlTemplate TargetType="TextBox">
           <Border x:Name="Kutu" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
                   BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="10" SnapsToDevicePixels="True">
-            <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalAlignment="Center" Focusable="False"
+            <ScrollViewer x:Name="PART_ContentHost" Margin="44,0,40,0" VerticalAlignment="Center" Focusable="False"
                           HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden"/>
           </Border>
           <ControlTemplate.Triggers>

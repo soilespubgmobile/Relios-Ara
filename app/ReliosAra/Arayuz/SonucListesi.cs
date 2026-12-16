@@ -36,7 +36,8 @@ public sealed class SonucSatiri
 
     public bool KlasorMu { get; }
 
-    public string Yol => Klasor.EndsWith("\\", StringComparison.Ordinal) ? Klasor + Ad : Klasor + "\\" + Ad;
+    /// <summary>Tam yol (kökte diskin kendisi: "C:\\").</summary>
+    public string Yol => Klasor.Length == 0 ? Ad : Klasor.EndsWith("\\", StringComparison.Ordinal) ? Klasor + Ad : Klasor + "\\" + Ad;
 }
 
 /// <summary>

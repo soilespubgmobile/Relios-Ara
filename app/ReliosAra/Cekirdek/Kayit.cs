@@ -18,11 +18,13 @@ internal static class Kayit
     /// <summary>Diskin seri numarası (denetimlerde değiştirilebilir).</summary>
     internal static Func<string, uint> SeriNo { get; set; } = DiskSeriNo;
 
-    public static void Kaydet(Dizin d, string? yol = null)
+    /// <summary>Dizini kaydeder; kaydedilen öğe sayısını döndürür.</summary>
+    public static int Kaydet(Dizin d, string? yol = null)
     {
         yol ??= Yol;
         Directory.CreateDirectory(Path.GetDirectoryName(yol)!);
         var gecici = yol + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".yeni";
+        var sayi = 0;
         try
         {
             using (var fs = new FileStream(gecici, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 16))
@@ -31,7 +33,7 @@ internal static class Kayit
                 using (var w = new BinaryWriter(gz, Encoding.UTF8))
                 {
                     // Yazılırken dizin değişmesin (canlı güncelleme bekler).
-                    d.Kilitli(() => Yaz(d, w));
+                    d.Kilitli(() => sayi = Yaz(d, w));
                 }
 
                 fs.Flush(true);
@@ -45,6 +47,8 @@ internal static class Kayit
             {
                 File.Move(gecici, yol);
             }
+
+            return sayi;
         }
         finally
         {
@@ -61,7 +65,7 @@ internal static class Kayit
         }
     }
 
-    private static void Yaz(Dizin d, BinaryWriter w)
+    private static int Yaz(Dizin d, BinaryWriter w)
     {
         var n = d.Sayi;
         // Silinmemiş öğeler, sıraları korunarak yeni numaralarla (çocuk hep üstünden sonra kalır).
@@ -119,6 +123,7 @@ internal static class Kayit
         }
 
         w.Write(Imza);
+        return canli;
     }
 
     private static IEnumerable<int> Canlilar(int n, int[] yeni)

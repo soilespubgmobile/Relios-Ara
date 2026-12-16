@@ -27,6 +27,7 @@ internal sealed class AnaPencere : Window
     private readonly Merkez _merkez;
     private readonly TextBox _kutu;
     private readonly TextBlock _ipucu;
+    private readonly Grid _kutuAlani;
     private readonly Button _temizle;
     private readonly ListBox _liste;
     private readonly SonucListesi _sonuclar = new();
@@ -103,6 +104,9 @@ internal sealed class AnaPencere : Window
         kutuAlani.Children.Add(_ipucu);
         kutuAlani.Children.Add(buyutec);
         kutuAlani.Children.Add(_temizle);
+        _kutuAlani = kutuAlani;
+        // İpucu yazısı, yazılan metnin başladığı yere tam hizalansın (yazı tipinin ve kutunun iç boşluğundan bağımsız).
+        _kutu.Loaded += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(IpucunuHizala));
         _kutu.TextChanged += (_, _) =>
         {
             _ipucu.Visibility = _kutu.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -363,6 +367,37 @@ internal sealed class AnaPencere : Window
     // ------------------------------------------------------------------ denetimler için
 
     internal TextBox AramaKutusu => _kutu;
+    internal TextBlock IpucuYazisi => _ipucu;
+    internal Grid AramaAlani => _kutuAlani;
+
+    /// <summary>Kutudaki metnin başladığı yer (arama alanına göre; ölçülemezse NaN).</summary>
+    internal double MetinBaslangici()
+    {
+        try
+        {
+            var r = _kutu.GetRectFromCharacterIndex(0);
+            if (r.IsEmpty || double.IsNaN(r.X) || double.IsInfinity(r.X))
+            {
+                return double.NaN;
+            }
+
+            return _kutu.TranslatePoint(new Point(r.X, 0), _kutuAlani).X;
+        }
+        catch (InvalidOperationException)
+        {
+            // Yerleşim henüz hazır değil: ipucu öntanımlı yerinde kalır.
+            return double.NaN;
+        }
+    }
+
+    private void IpucunuHizala()
+    {
+        var x = MetinBaslangici();
+        if (!double.IsNaN(x) && x > 20 && x < 120)
+        {
+            _ipucu.Margin = new Thickness(Math.Round(x), 0, 44, 0);
+        }
+    }
 
     internal ListBox Liste => _liste;
 

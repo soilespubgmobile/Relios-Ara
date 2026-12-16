@@ -132,6 +132,9 @@ internal sealed class Merkez : IDisposable
             }
             await Task.WhenAll(Diskler.Select(disk => Task.Run(() =>
             {
+                // Tarama arkada, düşük öncelikle (pencere ve öbür programlar yavaşlamasın).
+                var oncelik = Thread.CurrentThread.Priority;
+                Thread.CurrentThread.Priority = ThreadPriority.BelowNormal;
                 try
                 {
                     Tarayici.DiskiTara(yeni, disk, n => Interlocked.Add(ref _taranan, n), _kapanis.Token);
@@ -139,6 +142,10 @@ internal sealed class Merkez : IDisposable
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
                     Gunluk.Hata("Disk taranamadı: " + disk, ex);
+                }
+                finally
+                {
+                    Thread.CurrentThread.Priority = oncelik;
                 }
             }))).ConfigureAwait(false);
             yeni.ToplamlariHesapla();
@@ -167,6 +174,10 @@ internal sealed class Merkez : IDisposable
             {
                 KaydetGerekirse();
             }
+
+            // Eski dizinin ve tarama sırasında büyüyen dizilerin belleği hemen geri verilsin.
+            eski = null!;
+            GC.Collect();
         }
         catch (OperationCanceledException)
         {

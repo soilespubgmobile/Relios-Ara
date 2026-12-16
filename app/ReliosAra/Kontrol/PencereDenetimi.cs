@@ -150,8 +150,16 @@ internal static partial class Denetimler
         r.Dogru(w.DizinMetni.EndsWith("güncel", StringComparison.Ordinal), "durum: " + w.DizinMetni);
         Resim(r, w, ekran, "02-bos");
 
+        // Arama kutusu: yazılan metin ipucu yazısının başladığı yerden başlar (büyütecin hemen sağı).
+        var bos = w.MetinBaslangici();
+        var ipucuX = w.IpucuYazisi.TranslatePoint(new Point(0, 0), w.AramaAlani).X;
+        r.Dogru(!double.IsNaN(bos) && bos > 36 && bos < 56, "arama kutusu: metin büyütecin hemen sağında başlıyor (" + bos.ToString("0.#", CultureInfo.InvariantCulture) + " px)");
+        r.Dogru(Math.Abs(bos - ipucuX) <= 1.5, "arama kutusu: ipucu yazısı metinle aynı yerde (" + ipucuX.ToString("0.#", CultureInfo.InvariantCulture) + " px)");
+
         // Arama.
         await YazAsync(w, "radeneme");
+        var dolu = w.MetinBaslangici();
+        r.Dogru(Math.Abs(dolu - bos) <= 0.5, "arama kutusu: yazınca metin yerinden kaymıyor (" + dolu.ToString("0.#", CultureInfo.InvariantCulture) + " px)");
         r.Esit(w.Sonuclar.Count, dosyaSayisi + 1, "arama: deneme dosyaları ve klasörü (" + string.Join(", ", Adlar(w)) + ")");
         r.Dogru(w.SonucMetni.StartsWith(Bicim.Sayi(dosyaSayisi + 1) + " sonuç", StringComparison.Ordinal), "arama: sonuç sayısı yazıyor (" + w.SonucMetni + ")");
         r.Esit(Adlar(w).FirstOrDefault(), "radeneme arşiv.zip", "arama: ada göre sıralı (ilk)");

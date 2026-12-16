@@ -168,12 +168,28 @@ internal static class DizinDenetimleri
 
     private static void AgacTaramasi(Rapor r, string kok)
     {
+        // NTFS, bir klasörün içi değişince onun üst klasördeki listede görünen zamanını hemen değil, klasör bir kez
+        // açılıp kapandıktan sonra günceller. Ağaç yeni kurulduğu için önce liste durulsun (iki okuma aynı olana kadar).
+        var beklenen = Bagimsiz(kok);
+        for (var i = 0; i < 20; i++)
+        {
+            Thread.Sleep(500);
+            var yeniden = Bagimsiz(kok);
+            var ayni = yeniden.Count == beklenen.Count && yeniden.All(kv => beklenen.TryGetValue(kv.Key, out var o) && o == kv.Value);
+            beklenen = yeniden;
+            if (ayni)
+            {
+                r.Yaz("Ağacın listesi duruldu (" + (i + 1).ToString(CultureInfo.InvariantCulture) + ". karşılaştırmada)");
+                break;
+            }
+        }
+
         var d = new Dizin(16);
         var saat = Stopwatch.StartNew();
         Tarayici.DiskiTara(d, kok, null, CancellationToken.None);
         d.ToplamlariHesapla();
         r.Yaz("Ağaç tarandı: " + Bicim.Sayi(d.Sayi) + " öğe, " + saat.ElapsedMilliseconds.ToString(CultureInfo.InvariantCulture) + " ms");
-        var beklenen = Bagimsiz(kok);
+        beklenen = Bagimsiz(kok);
         Karsilastir(r, "tarama", beklenen, Dizindeki(d, kok));
         r.Dogru(!Dizindeki(d, kok).Keys.Any(k => k.StartsWith("bağlantı döngü\\", StringComparison.Ordinal)), "tarama: bağlantının içine girilmedi (döngü yok)");
         var b = d.Bul(Path.Combine(kok, "bağlantı döngü"));
@@ -221,6 +237,21 @@ internal static class DizinDenetimleri
     }
 
     private static void CanliDenetim(Rapor r, string kok)
+    {
+        // Bildirim tamponu taşarsa yeniden tarama denetimde hemen yapılsın (programda en sık 2 dk'da bir).
+        var aralik = Merkez.TaramaAraligi;
+        Merkez.TaramaAraligi = TimeSpan.FromSeconds(3);
+        try
+        {
+            CanliDenetimIc(r, kok);
+        }
+        finally
+        {
+            Merkez.TaramaAraligi = aralik;
+        }
+    }
+
+    private static void CanliDenetimIc(Rapor r, string kok)
     {
         var m = new Merkez(new[] { kok });
         var degisti = 0;
@@ -395,16 +426,36 @@ internal static class DizinDenetimleri
         r.Yaz("Yer kaplayanlar: en büyük " + (buyukler.Length > 0 ? d.Yol(buyukler[0]) + " " + Bicim.Boyut(d.Boyut[buyukler[0]]) : "-") + ", " +
               yer.ElapsedMilliseconds.ToString(CultureInfo.InvariantCulture) + " ms");
 
-        // Kayıt.
+        // Kayıt (dizin canlı güncellendiği için karşılaştırma kaydedilen öğe sayısıyla).
         var kayit = Path.Combine(Klasorler.Kok, "tam.bin");
         var ks = Stopwatch.StartNew();
-        Kayit.Kaydet(d, kayit);
+        var yazilan = Kayit.Kaydet(d, kayit);
         var yazma = ks.ElapsedMilliseconds;
         ks.Restart();
         var okunan = Kayit.Oku(kayit);
-        r.Dogru(okunan is not null && okunan.Sayi == Enumerable.Range(0, d.Sayi).Count(i => !d.Silindi(i)),
-            "kayıt: bütün diskler " + Bicim.Boyut(new FileInfo(kayit).Length) + ", yazma " + yazma.ToString(CultureInfo.InvariantCulture) + " ms, okuma " +
-            ks.ElapsedMilliseconds.ToString(CultureInfo.InvariantCulture) + " ms");
+        r.Dogru(okunan is not null && okunan.Sayi == yazilan && yazilan > 100000,
+            "kayıt: bütün diskler " + Bicim.Sayi(yazilan) + " öğe, " + Bicim.Boyut(new FileInfo(kayit).Length) + ", yazma " + yazma.ToString(CultureInfo.InvariantCulture) +
+            " ms, okuma " + ks.ElapsedMilliseconds.ToString(CultureInfo.InvariantCulture) + " ms (okunan " + (okunan is null ? "-" : Bicim.Sayi(okunan.Sayi)) + ")");
+        if (okunan is not null)
+        {
+            // Okunanlardan rastgele 2000 öğe kaydedilen dizinde aynı yol, boyut ve zamanla var mı.
+            var rastgele = new Random(7);
+            var tutan = 0;
+            var bakilan = 0;
+            for (var k = 0; k < 2000 && okunan.Sayi > 0; k++)
+            {
+                var i = rastgele.Next(okunan.Sayi);
+                var j = d.Bul(okunan.Yol(i));
+                bakilan++;
+                if (j >= 0 && d.Boyut[j] == okunan.Boyut[i] && d.Zaman[j] == okunan.Zaman[i] && d.Klasor(j) == okunan.Klasor(i))
+                {
+                    tutan++;
+                }
+            }
+
+            // Canlı güncelleme arada birkaç öğeyi değiştirmiş olabilir.
+            r.Dogru(tutan >= bakilan - 20, "kayıt: okunan rastgele " + Bicim.Sayi(bakilan) + " öğenin " + Bicim.Sayi(tutan) + " tanesi dizindekiyle aynı");
+        }
         m.Dispose();
     }
 

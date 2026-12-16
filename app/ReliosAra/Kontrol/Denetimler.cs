@@ -115,6 +115,9 @@ internal static partial class Denetimler
         var kok = liste;
         kok.Ayarla(a.D, new[] { a.No["C:"] });
         r.Esit(kok.Satir(0).Ad, "C:\\", "sonuç listesi: kök disk adı");
+        r.Esit(kok.Satir(0).Yol, "C:\\", "sonuç listesi: kök diskin yolu");
+        kok.Ayarla(a.D, new[] { a.No["C:\\Users"] });
+        r.Esit(kok.Satir(0).Yol, "C:\\Users", "sonuç listesi: kökteki klasörün yolu");
         AgKoduYok(r);
     }
 
