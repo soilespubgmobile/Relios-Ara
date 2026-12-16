@@ -38,8 +38,12 @@ ayrıca onaylanmadı). **c ve d istenmedi: yapma.** Ara'nın yayını henüz sor
    (300 klasörlük ağaç; `Tarayici.KlasorBasina` ile yavaşlatılıp yarıda kapatılır, sürdürülür; eksik ve kopya yok; kapalıyken eklenen dosya
    denetimde bulunur). Linux denemesi `yerel/harness` (`Tarayici.ListeleYerine`: Windows listesi yerine .NET'inki).
 
-**Yapılacaklar:** (1) bu commit'in CI koşusuna bak (canlı izleme; düşen varsa `HATA |`); yeşilse exe'yi win10 günlüğünden `yerel/ci_al.py`
-ile çıkar, SHA denetle, kullanıcıya ver. (2) Kırp'ın main + 1.0.0 onayı bekleniyor (Kırp notu).
+**Sonuç (22:25): 7bb6b93, CI 49879224075 iki Windows'ta yeşil:** birim 174 + 174 (en-US, tr-TR), dizin 53 (yeni "yarım" bölümünün hepsi:
+604-605 öğede kapatıldı, 224 klasör bekliyordu, sürdü, ardından denetlendi, 1.501 öğe Windows'un listesiyle birebir, kopya yok, kapalıyken
+eklenen dosya bulundu), pencere 47, açılış tamam (pencere 267 ms, ilk tarama + kayıt 14 sn, bellek 440 MB, boşta 20 sn'de 0,53 sn işlemci,
+kapatıp hemen açınca 206 ms). **Exe kullanıcıya verildi** (22:26): `Relios Ara.exe`, 265.216 bayt, SHA-256
+`b3c48f084803e5efa8777345e55860535cebd8032d1a52f0ace13f8a3b009f39`. **Kırp ve Ara için main + 1.0.0 onayı soruldu; yanıt bekleniyor.**
+Bilinen, önerilmedi: uzun açık kalınca silinen öğeler bellekte kalır (yeniden taramada / açılışta temizlenir); bellek ~440 MB (1,5 milyon öğe).
 
 ## Önceki devir (16 Aralık 2026, 21:20)
 Kullanıcı 21:11'de yeni Claude'a geçeceğini, kalınan yerden devam edilmesini istedi. Ara'da bekleyen iş yok:
