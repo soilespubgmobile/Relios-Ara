@@ -42,6 +42,17 @@ Kullanıcıyla her zaman Türkçe konuş. Kısa ve doğrudan ol. Depo herkese a�
   denetiminden geçer:** `apt-get install -y dotnet-sdk-10.0`, sonra `bash yerel/tip-denetimi.sh app/ReliosAra ReliosAra` (ilk sefer ~1 dk kurar).
   XAML'i denetlemez, programı çalıştırmaz.
 
+## Kapsamlı inceleme (16 Aralık 2026, 18:30-): kullanıcı "hata var mı kapsamlı incele" dedi
+**Bu commit'te (tip denetiminden geçti; GitHub sonucu GÖRÜLMEDİ):**
+- **Program kapanabiliyordu (sağlamlık):** Windows'un dosya değişikliği bildirimleri (`FileSystemWatcher` olayları) iş parçacığı havuzunda,
+  canlı güncelleme kendi iş parçacığında çalışıyor; oralardaki yakalanmamış bir hata (ör. beklenmedik bir yol biçimi) bütün programı
+  kapatırdı. Şimdi `Bildir` ve canlı güncellemenin her turu (`IsleBirKez`) her hatayı günlüğe yazar ve dizini yeniden taratarak onarır.
+- **Tarama "sürüyor"da takılabiliyordu:** taramada IOException / UnauthorizedAccess / OOM / InvalidOperation dışında bir hata `Taraniyor`'u
+  açık bırakıyordu (bir daha tarama yapılmaz, durum yazısı hep "taranıyor"). Şimdi disk başına her hata yakalanır (öbür diskler sürer),
+  taramanın kendisinde her hata eski dizinle sürdürülür.
+- İncelenip sorun bulunmayanlar: tek pencere el sıkışması, kayıt (kilitli yazma, geçici dosya + değiştirme, bozuk kayıt yok sayılır),
+  açma / klasörde gösterme / pano / sürükleme (yalnızca kopya ve bağlantı; taşıma yok), simgeler.
+
 ## DEVİR (16 Aralık 2026, 16:45): yeni oturum önce Relios-k-rp'nin, sonra bu notu oku
 Sıra: önce Relios Kırp'ın yapılacakları (onun notundaki DEVİR bölümü), sonra Ara.
 

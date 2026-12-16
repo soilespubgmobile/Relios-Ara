@@ -154,8 +154,9 @@ internal sealed class Merkez : IDisposable
                 {
                     Tarayici.DiskiTara(yeni, disk, n => Interlocked.Add(ref _taranan, n), _kapanis.Token);
                 }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
                 {
+                    // Bir diskin beklenmedik hatası öbür disklerin taranmasını durdurmaz.
                     Gunluk.Hata("Disk taranamadı: " + disk, ex);
                 }
                 finally
@@ -201,9 +202,9 @@ internal sealed class Merkez : IDisposable
                 Taraniyor = false;
             }
         }
-        catch (Exception ex) when (ex is OutOfMemoryException or InvalidOperationException)
+        catch (Exception ex)
         {
-            // Bellek yetmezse eski dizinle sürülür (program kapanmaz).
+            // Bellek yetmezse ya da beklenmedik bir hata olursa eski dizinle sürülür (program kapanmaz, tarama "sürüyor"da takılı kalmaz).
             Gunluk.Hata("Tarama", ex);
             lock (_kilit)
             {
@@ -284,7 +285,22 @@ internal sealed class Merkez : IDisposable
 
     private void Bildir(string yol)
     {
-        if (string.IsNullOrEmpty(yol))
+        // Windows'un bildirimi arka plandaki bir iş parçacığında gelir: oradaki beklenmedik bir hata bütün programı kapatırdı. Bildirim
+        // işlenemezse diskler (en sık iki dakikada bir) yeniden taranır.
+        try
+        {
+            BildirIc(yol);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            Gunluk.Hata("Değişiklik bildirimi işlenemedi: " + yol, ex);
+            Volatile.Write(ref _yenidenTaranacak, true);
+        }
+    }
+
+    private void BildirIc(string yol)
+    {
+        if (string.IsNullOrEmpty(yol) || _kapanis.IsCancellationRequested)
         {
             return;
         }
@@ -339,45 +355,59 @@ internal sealed class Merkez : IDisposable
                 return;
             }
 
-            // Bildirimler bir süre birikir (aynı klasör art arda değişebilir).
-            Thread.Sleep(400);
-            List<string> klasorler;
-            lock (_kilit)
+            // Bu iş parçacığındaki beklenmedik bir hata programı kapatırdı: günlüğe yazılır, dizin yeniden taranarak onarılır.
+            try
             {
-                klasorler = _bekleyen.OrderBy(k => k.Length).ToList();
-                _bekleyen.Clear();
-                if (Taraniyor || !Hazir)
-                {
-                    // Tarama bitince yeni dizine uygulanır (ya da tarama zaten görür).
-                    klasorler.Clear();
-                }
+                IsleBirKez(liste);
             }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                Gunluk.Hata("Canlı güncelleme", ex);
+                Volatile.Write(ref _yenidenTaranacak, true);
+            }
+        }
+    }
 
-            if (GuncellemeBekliyor && !Taraniyor && (!_sonTaramaSaati.IsRunning || _sonTaramaSaati.Elapsed >= TaramaAraligi))
+    private void IsleBirKez(List<Oge> liste)
+    {
+        // Bildirimler bir süre birikir (aynı klasör art arda değişebilir).
+        Thread.Sleep(400);
+        List<string> klasorler;
+        lock (_kilit)
+        {
+            klasorler = _bekleyen.OrderBy(k => k.Length).ToList();
+            _bekleyen.Clear();
+            if (Taraniyor || !Hazir)
             {
-                _ = Task.Run(TaraAsync);
-                continue;
+                // Tarama bitince yeni dizine uygulanır (ya da tarama zaten görür).
+                klasorler.Clear();
             }
+        }
 
-            var d = Dizin;
-            var degisti = false;
-            foreach (var k in klasorler)
-            {
-                try
-                {
-                    degisti |= KlasoruYenile(d, k, liste);
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
-                {
-                    Gunluk.Hata("Klasör güncellenemedi: " + k, ex);
-                }
-            }
+        if (GuncellemeBekliyor && !Taraniyor && (!_sonTaramaSaati.IsRunning || _sonTaramaSaati.Elapsed >= TaramaAraligi))
+        {
+            _ = Task.Run(TaraAsync);
+            return;
+        }
 
-            if (degisti)
+        var d = Dizin;
+        var degisti = false;
+        foreach (var k in klasorler)
+        {
+            try
             {
-                _toplamlarEski = true;
-                Degisti?.Invoke();
+                degisti |= KlasoruYenile(d, k, liste);
             }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                Gunluk.Hata("Klasör güncellenemedi: " + k, ex);
+            }
+        }
+
+        if (degisti)
+        {
+            _toplamlarEski = true;
+            Degisti?.Invoke();
         }
     }
 
