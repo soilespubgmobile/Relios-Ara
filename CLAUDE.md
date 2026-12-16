@@ -42,6 +42,24 @@ Kullanıcıyla her zaman Türkçe konuş. Kısa ve doğrudan ol. Depo herkese a�
   denetiminden geçer:** `apt-get install -y dotnet-sdk-10.0`, sonra `bash yerel/tip-denetimi.sh app/ReliosAra ReliosAra` (ilk sefer ~1 dk kurar).
   XAML'i denetlemez, programı çalıştırmaz.
 
+## DEVİR (16 Aralık 2026, 16:15): yeni oturum önce Relios-k-rp'nin, sonra bu notu oku
+Kullanıcı başka Claude hesabına geçti. Sıra: önce Relios Kırp'ın yapılacakları (onun notundaki DEVİR bölümü), sonra Ara.
+
+- **Kullanıcıya Ara'nın exe'si verildi** (16 Aralık ~16:00, denemesi için): CI 49794963304'ün (42eeb71) derlemesi, SHA-256
+  `75bf41b1d245141f7f4e3bbcb9b6225d912ce81e189f49d584bf05089ae58e4a`. Bilinen tek kusuru: kapattıktan sonraki ~3 sn içinde yeniden açılınca
+  pencere gelmiyor (ikinci kopya "zaten açık" sanıp kapanıyor). Kullanıcının geri bildirimi bekleniyor.
+- **3b9a33f (yüklendi, GitHub sonucu GÖRÜLMEDİ; devirde CI 49802069871 çalışıyordu):** tek pencere el sıkışması. İkinci kopya öne gelme
+  isteği gönderip yanıt bekliyor (`Local\ReliosAra.OneGeldi`, 2 sn); yanıt yoksa (açık kopya kapanıyorsa) tek pencere kilidini 8 sn'ye kadar
+  bekleyip kendisi açılıyor; terk edilmiş kilit (AbandonedMutexException) alınmış sayılıyor. Neden: 6796944'teki düzeltme (kilidi kayıttan önce
+  bırakmak) yetmedi; CI 49799406817'de "kapatıp hemen yeniden açınca pencere gelmedi" iki Windows'ta da düştü (pencere kaybolduğu an ile kilidin
+  bırakıldığı an arasında açılan kopya kapanıyordu). Geri kalan her şey (birim, dizin, pencere, açılışın öbür adımları) geçmişti.
+- **Yapılacaklar:** (1) `gh run list -R soilespubgmobile/Relios-Ara`: açılış denetiminde "Kapatıp hemen yeniden açılış: pencere N ms'de geldi"
+  satırı olmalı, "HATA" olmamalı. Yeşilse yeni exe'yi kullanıcıya ver (win10 işinin günlüğü → `python3 yerel/ci_al.py g.log <klasör>`), neyin
+  değiştiğini bir cümleyle söyle. (2) Aşağıdaki "Sıradaki işler" (tarama hızı, ekran görüntüleri, Kırp'taki bulguların benzeri). (3) Main ve
+  sürüm yayını yalnızca kullanıcının onayıyla.
+- C# değişikliğinden önce: `apt-get install -y dotnet-sdk-10.0`, sonra `bash yerel/tip-denetimi.sh app/ReliosAra ReliosAra`.
+  Çekirdek birim denetimleri Linux'ta: Relios-k-rp'deki `yerel/harness` örnek alınarak net10.0 bir proje kur (Cekirdek + Kontrol/BirimDenetimleri).
+
 ## Durum (16 Aralık 2026, 15:50) — önce bunu oku
 - **3. koşu** (`49794963304`, 42eeb71), iki Windows'ta **hepsi geçti**: birim 150 / 150 (İngilizce ve Türkçe), dizin 44 / 44 (ağaç listesi
   1-2. karşılaştırmada durulup birebir; bütün diskler 1,44-1,84 milyon öğe, kayıt kaydedilenle aynı, rastgele 2000 öğe birebir),
