@@ -52,6 +52,9 @@ internal static class Program
             app.ShutdownMode = ShutdownMode.OnMainWindowClose;
             var sonuc = app.Run(pencere);
             bekleme.Unregister(null);
+            // Pencere kapandı: program hemen yeniden açılabilsin diye kilit kaydetmeden önce bırakılır (yoksa kayıt sürerken yeniden
+            // açılan program "zaten açık" sanıp kapanır, ekranda hiçbir şey görünmez).
+            kilit.ReleaseMutex();
             merkez.Dispose();
             merkez.KaydetGerekirse();
             Gunluk.Yaz("Relios Ara kapandı.");

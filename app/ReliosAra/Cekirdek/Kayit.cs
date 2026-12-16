@@ -39,13 +39,26 @@ internal static class Kayit
                 fs.Flush(true);
             }
 
-            if (File.Exists(yol))
+            // Başka bir kopya kaydı o an okuyorsa kısa bir süre sonra yeniden denenir.
+            for (var deneme = 1; ; deneme++)
             {
-                File.Replace(gecici, yol, null);
-            }
-            else
-            {
-                File.Move(gecici, yol);
+                try
+                {
+                    if (File.Exists(yol))
+                    {
+                        File.Replace(gecici, yol, null);
+                    }
+                    else
+                    {
+                        File.Move(gecici, yol);
+                    }
+
+                    break;
+                }
+                catch (IOException) when (deneme < 5)
+                {
+                    Thread.Sleep(200);
+                }
             }
 
             return sayi;
@@ -148,7 +161,8 @@ internal static class Kayit
 
         try
         {
-            using var fs = new FileStream(yol, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16);
+            // Okurken başka bir kopya (kapanmakta olan) yeni kaydı bunun yerine koyabilsin.
+            using var fs = new FileStream(yol, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 1 << 16);
             using var gz = new GZipStream(fs, CompressionMode.Decompress);
             using var r = new BinaryReader(gz, Encoding.UTF8);
             if (r.ReadString() != Imza || r.ReadInt32() != Surum)

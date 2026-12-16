@@ -34,13 +34,24 @@ Kullanıcıyla her zaman Türkçe konuş. Kısa ve doğrudan ol. Depo herkese a�
   (`Local\ReliosAra.Pencere` + `Local\ReliosAra.OneGel`).
 
 ## Denetimler
-- `--birim-kontrol <rapor>` (`Kontrol/BirimDenetimleri.cs` Linux'ta da derlenir; bunun için kullanılan `/home/claude/ara-harness` eski oturumla
-  silindi, gerekirse Relios-k-rp'deki `yerel/harness` örnek alınarak yeniden kurulur), `--dizin-kontrol <rapor>`,
+- `--birim-kontrol <rapor>` (`Kontrol/BirimDenetimleri.cs` Linux'ta da derlenir: `/home/claude/ara-harness`, net10.0; oturumla silinirse
+  Relios-k-rp'deki `yerel/harness` örnek alınarak yeniden kurulur), `--dizin-kontrol <rapor>`,
   `--pencere-kontrol <rapor> --ekran <klasör>`; iş akışında ayrıca açılış denetimi (gerçek exe).
 - Exe ve ekran görüntüleri günlüğe base64 yazılır (`EXE-BASLA` / `E|`, `RESIM-BASLA` / `R|`).
 - Bu ortamda NuGet kapalı: gerçek exe yalnızca GitHub'da derlenir. **Ama bütün C# kodu (pencere dahil) yüklemeden önce yerelde tip
   denetiminden geçer:** `apt-get install -y dotnet-sdk-10.0`, sonra `bash yerel/tip-denetimi.sh app/ReliosAra ReliosAra` (ilk sefer ~1 dk kurar).
   XAML'i denetlemez, programı çalıştırmaz.
+
+## Durum (16 Aralık 2026, 15:50) — önce bunu oku
+- **3. koşu** (`49794963304`, 42eeb71), iki Windows'ta **hepsi geçti**: birim 150 / 150 (İngilizce ve Türkçe), dizin 44 / 44 (ağaç listesi
+  1-2. karşılaştırmada durulup birebir; bütün diskler 1,44-1,84 milyon öğe, kayıt kaydedilenle aynı, rastgele 2000 öğe birebir),
+  pencere 41 / 41 (arama kutusunda metin ipucuyla aynı yerde, 47 px; ekran görüntüsüyle bakıldı, düzelmiş), açılış denetimi
+  (pencere ~0,4 sn, ilk tarama + kayıt 16-20 sn, bellek 457-483 MB (önceki koşuda 769 MB), boşta 20 sn'de 0,9-1,5 sn işlemci).
+- Bulunan (bu commit): pencere kapanınca program dizini kaydederken (GitHub'da ~4 sn) tek pencere kilidi hâlâ tutuluyordu; o arada yeniden
+  açılan program "zaten açık" sanıp kapanıyor, ekranda hiçbir şey görünmüyordu. Kilit artık kayıttan önce bırakılıyor; kayıt okunurken
+  yenisi yerine konabiliyor (FileShare.Delete), konamazsa 5 kez denenir. Açılış denetimine "kapatıp hemen yeniden aç" eklendi.
+- Tarama hızı: GitHub'da soğuk diskte 2.200-3.500 öğe/sn (ilk tarama), aynı makinede ikinci kez 16-20 sn (diskin önbelleği): yavaşlık
+  makinenin diskinden.
 
 ## Durum (16 Aralık 2026, 15:19)
 Program yazılmış durumda; yayımlanmadı. Kullanıcının sırası: önce Relios Kırp bitecek (onun devir notu `Relios-k-rp/CLAUDE.md`), sonra Ara.

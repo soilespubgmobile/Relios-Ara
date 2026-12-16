@@ -147,6 +147,26 @@ jobs:
           Start-Sleep 15
           $p2.CloseMainWindow() | Out-Null
           if (-not $p2.WaitForExit(120000)) { 'HATA: ikinci açılışta program kapanmadı'; $hata++; $p2.Kill() }
+          # Kapatıp hemen yeniden açınca pencere gelmeli (kapanan kopya dizini kaydederken bile).
+          $p3 = Start-Process $exe -PassThru
+          $s3 = [Diagnostics.Stopwatch]::StartNew()
+          while ($p3.MainWindowHandle -eq 0 -and $s3.Elapsed.TotalSeconds -lt 60) { Start-Sleep -Milliseconds 100; $p3.Refresh() }
+          Start-Sleep 40
+          $yeni = Join-Path ([Environment]::GetFolderPath('MyDocuments')) ("radeneme kayit " + [guid]::NewGuid().ToString('N').Substring(0, 8) + ".txt")
+          Set-Content -Path $yeni -Value 'deneme' -Encoding utf8
+          Start-Sleep 3
+          $p3.CloseMainWindow() | Out-Null
+          $s3.Restart()
+          while (-not $p3.HasExited -and $p3.MainWindowHandle -ne 0 -and $s3.Elapsed.TotalSeconds -lt 10) { Start-Sleep -Milliseconds 20; $p3.Refresh() }
+          $p4 = Start-Process $exe -PassThru
+          $s4 = [Diagnostics.Stopwatch]::StartNew()
+          $acikti = $p3.HasExited
+          while ($p4.MainWindowHandle -eq 0 -and -not $p4.HasExited -and $s4.Elapsed.TotalSeconds -lt 30) { Start-Sleep -Milliseconds 100; $p4.Refresh() }
+          if ($p4.HasExited -or $p4.MainWindowHandle -eq 0) { 'HATA: kapatıp hemen yeniden açınca pencere gelmedi'; $hata++ } else { "Kapatıp hemen yeniden açılış: pencere $([int]$s4.Elapsed.TotalMilliseconds) ms'de geldi (önceki kopya o sırada $(if ($acikti) { 'kapanmıştı' } else { 'hâlâ kapanıyordu' }))" }
+          if (-not $p3.WaitForExit(120000)) { 'HATA: önceki kopya kapanmadı'; $hata++; $p3.Kill() }
+          if (-not $p4.HasExited) { $p4.CloseMainWindow() | Out-Null; if (-not $p4.WaitForExit(120000)) { 'HATA: yeniden açılan kopya kapanmadı'; $hata++; $p4.Kill() } }
+          Remove-Item $yeni -Force -ErrorAction SilentlyContinue
+
           $gunluk = Join-Path $kok 'gunluk.txt'
           Get-Content $gunluk -Encoding utf8 | ForEach-Object { "GÜNLÜK | $_" }
           if (-not (Select-String -Path $gunluk -Pattern 'kayıttan yüklendi' -Encoding utf8 -Quiet)) { 'HATA: ikinci açılışta dizin kayıttan yüklenmedi'; $hata++ }
