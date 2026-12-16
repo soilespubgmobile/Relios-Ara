@@ -66,9 +66,15 @@ kaydı okunamaz; tam tarama bu yüzden).
   değişiklikler denetleniyor %N") ve ekran görüntüsü `09-acilis-denetimi`; denetim bitince sonuçların yeni dizinle gösterildiği, seçimin aynı
   dosyada kaldığı ve durumun "güncel" olduğu denetlenir.
 
+**Sonuç (17:06):** 92d32eb, CI 49809240622 iki Windows'ta yeşil: birim 150 + 150, dizin 44, **pencere 47** (yeni 6: kayıtlı dizin
+1,5-2 sn'de aranabilir (1,44-1,83 milyon öğe), denetim sürerken "1.439.466 öğe · değişiklikler denetleniyor %0", denetim bitince sonuçlar
+yeni dizinle ve seçim aynı dosyada (`radeneme fotoğraf.jpg`), durum "… · güncel"); açılış denetimi tamam (kapatıp hemen yeniden açınca
+pencere 316-322 ms). `09-acilis-denetimi` ekran görüntüsüne bakıldı: durum sağ altta, dönen simgeyle; düzgün. Yüzde, tarayıcının 20.000
+öğede bir bildirmesi yüzünden ~%1 adımlarla artar. **Exe kullanıcıya verildi** (17:07): `Relios Ara.exe`, 248.832 bayt, SHA-256
+`53956b76735cab1db7e85dcb14ee5ce9390c1592b727dd5128e5f3d0790019c8`.
+
 **Yapılacaklar:**
-1. Bu commit'in koşusuna bak (`gh run list -R soilespubgmobile/Relios-Ara`); yeşilse yeni exe'yi kullanıcıya ver (win10 işinin günlüğü →
-   `python3 yerel/ci_al.py g.log <klasör>`), neyin değiştiğini bir cümleyle söyle.
+1. Kullanıcının geri bildirimini bekle. Kırp'ın main + 1.0.0 yayın onayı soruldu (Kırp notu); Ara için yayın henüz sorulmadı.
 2. Kullanıcıya önerilip sonraya bırakılan: ilk tarama bitmeden kapatılınca hiçbir şey kaydedilmiyor (`KaydetGerekirse` `Hazir` ister), sonraki
   açılış yine sıfırdan başlar (kullanıcının durumu değil; yeni kurulumda olur). Tasarım: `Tarayici.KlasoruTara` yığını dışarıdan alsın (iptalde
   taranmamış klasörler yığında kalır); kapanışta yarım dizin + bekleyen klasörler (öğe numarası) kaydedilsin (kayıt sürüm 2; sürüm 1 de
