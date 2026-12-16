@@ -552,7 +552,13 @@ internal sealed class AnaPencere : Window
         var siralama = _siralama;
         var azalan = _azalan;
         var ilkTarama = !_merkez.Hazir;
-        var seciliNo = canli && Secili is { } sec ? sec.No : -1;
+        // Canlı yenilemede seçim aynı öğede kalır. Dizin yenisiyle değiştiyse (tarama bitti) öğe numaraları da değişmiştir: seçili öğe
+        // yeni dizinde yoluyla bulunur (eski numarayla aranırsa seçim başka bir dosyaya kayabilirdi).
+        var seciliNo = -1;
+        if (canli && Secili is { } sec)
+        {
+            seciliNo = ReferenceEquals(d, _sonuclar.Dizin) ? sec.No : d.Bul(sec.Yol);
+        }
         if (gorunum == Gorunum.Ara && new Sorgu(metin, tur).Bos && tur == 255)
         {
             _sonuclar.Ayarla(d, Array.Empty<int>());
@@ -888,8 +894,10 @@ internal sealed class AnaPencere : Window
         else if (_merkez.Taraniyor)
         {
             _donen.Visibility = Visibility.Visible;
+            // Dizin hazırken (kayıttan yüklendi ya da önceden tarandı) arkadaki tarama yalnızca bir denetimdir: aramalar dizinin tamamıyla
+            // yapılır, sayaç sıfırdan saymaz; yalnızca ilk taramada bulunan öğe sayısı gösterilir.
             _dizinYazi.Text = _merkez.Hazir
-                ? "Diskler yeniden taranıyor… " + Bicim.Sayi(_merkez.Taranan) + " öğe (aramalar şimdiki dizinle)"
+                ? Bicim.Sayi(d.Canli > 0 ? d.Canli : d.Sayi) + " öğe · değişiklikler denetleniyor %" + _merkez.DenetimYuzdesi.ToString(CultureInfo.InvariantCulture)
                 : "Diskler taranıyor… " + Bicim.Sayi(_merkez.Taranan) + " öğe";
         }
         else
@@ -900,8 +908,9 @@ internal sealed class AnaPencere : Window
                               (_merkez.GuncellemeBekliyor ? " · birazdan yeniden taranacak" : " · güncel");
         }
 
-        _dizinYazi.ToolTip = "Bu bilgisayarın yerel disklerindeki bütün dosya ve klasör adları. Program açıkken değişiklikler kendiliğinden işlenir;" +
-                             " kapalıyken hiçbir şey çalışmaz, her açılışta diskler arkada yeniden taranır." +
+        _dizinYazi.ToolTip = "Bu bilgisayarın yerel disklerindeki bütün dosya ve klasör adları; açılışta kayıtlı dizin hemen yüklenir. Program açıkken" +
+                             " değişiklikler kendiliğinden işlenir. Kapalıyken hiçbir şey çalışmadığı için her açılışta, kapalıyken olan değişiklikler" +
+                             " için diskler arkada denetlenir; bu sırada aramalar kayıtlı dizinle yapılır." +
                              (_merkez.SonTaramaUtc is { } t
                                  ? "\nSon tarama: " + t.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture) + " (" + _merkez.SonTaramaSuresi.TotalSeconds.ToString("0.0", Tr) + " sn)"
                                  : "");

@@ -22,6 +22,7 @@ internal sealed class Merkez : IDisposable
     private long _kayitSurumu = -1;
     private Dizin? _kayitliDizin;
     private int _taranan;
+    private int _beklenen;
     private bool _toplamlarEski;
     private bool _yenidenTaranacak;
     private bool _kaydet = true;
@@ -50,6 +51,19 @@ internal sealed class Merkez : IDisposable
 
     /// <summary>Taramada şimdiye kadar okunan öğe sayısı.</summary>
     public int Taranan => Volatile.Read(ref _taranan);
+
+    /// <summary>
+    /// Dizin hazırken yapılan taramanın (açılıştaki denetim, Yenile, taşan bildirimler) yaklaşık ilerlemesi, yüzde olarak (0-99):
+    /// okunan öğeler, taramanın başındaki dizinin öğe sayısına oranlanır. İlk taramada (karşılaştıracak dizin yokken) 0.
+    /// </summary>
+    public int DenetimYuzdesi
+    {
+        get
+        {
+            var beklenen = Volatile.Read(ref _beklenen);
+            return beklenen <= 0 ? 0 : (int)Math.Min(99, Taranan * 100L / beklenen);
+        }
+    }
 
     public DateTime? SonTaramaUtc { get; private set; }
 
@@ -118,9 +132,10 @@ internal sealed class Merkez : IDisposable
         }
 
         Volatile.Write(ref _taranan, 0);
+        var eski = Dizin;
+        Volatile.Write(ref _beklenen, Hazir ? Math.Max(1, eski.Canli > 0 ? eski.Canli : eski.Sayi) : 0);
         Degisti?.Invoke();
         var saat = System.Diagnostics.Stopwatch.StartNew();
-        var eski = Dizin;
         try
         {
             var yeni = new Dizin(Math.Max(1 << 16, eski.Sayi + eski.Sayi / 8), Math.Max(1 << 20, eski.HavuzSayi + eski.HavuzSayi / 8));

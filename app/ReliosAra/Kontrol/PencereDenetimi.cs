@@ -242,18 +242,48 @@ internal static partial class Denetimler
         File.Delete(Path.Combine(klasor, "radeneme canlı dosya.txt"));
         r.Dogru(await Bekle(() => w.Sonuclar.Count == 0, 15000), "canlı: silinen dosya sonuçlardan çıktı");
 
-        // Kayıtlı dizinle açılış: diskler taranmadan hemen aranabilir.
+        // Kayıtlı dizinle açılış: diskler taranmadan hemen aranabilir. Arkadaki denetim sürerken durum yazısı dizinin öğe sayısını ve
+        // denetimin yüzdesini gösterir (sıfırdan sayan sayaç yok); denetim bitip yeni dizin devreye girince seçili satır aynı dosyada kalır.
         var ks = Stopwatch.StartNew();
         Kayit.Kaydet(m.Dizin);
         r.Yaz("Kayıt: " + Bicim.Boyut(new FileInfo(Kayit.Yol).Length) + ", " + ks.ElapsedMilliseconds.ToString(CultureInfo.InvariantCulture) + " ms");
         w.Close();
         m.Dispose();
         var m2 = new Merkez();
+        var w2 = new AnaPencere(m2)
+        {
+            WindowStartupLocation = WindowStartupLocation.Manual,
+            Left = 0,
+            Top = 0,
+            ShowActivated = false,
+        };
+        w2.Show();
         var acilis = Stopwatch.StartNew();
         _ = m2.Baslat(kayittanYukle: true, kaydet: false);
         r.Dogru(await Bekle(() => m2.Hazir, 60000), "kayıtlı dizin: " + acilis.ElapsedMilliseconds.ToString(CultureInfo.InvariantCulture) + " ms'de aranabilir (" + Bicim.Sayi(m2.Dizin.Sayi) + " öğe)");
-        r.Esit(m2.Dizin.Ara(new Sorgu("radeneme"), CancellationToken.None).Length, dosyaSayisi + 1, "kayıtlı dizin: aramada deneme dosyaları");
+        var kayitli = m2.Dizin;
+        r.Esit(kayitli.Ara(new Sorgu("radeneme"), CancellationToken.None).Length, dosyaSayisi + 1, "kayıtlı dizin: aramada deneme dosyaları");
+        await YazAsync(w2, "radeneme");
+        var secilecek = Array.IndexOf(Adlar(w2), "radeneme fotoğraf.jpg");
+        w2.Liste.SelectedIndex = secilecek;
+        r.Dogru(secilecek >= 0 && w2.Liste.SelectedItem is SonucSatiri { Ad: "radeneme fotoğraf.jpg" }, "kayıtlı dizin: arama sonucunda bir dosya seçildi");
+        var denetimYazisi = await Bekle(() => w2.DizinMetni.Contains("değişiklikler denetleniyor"), 10000) ? w2.DizinMetni : "";
+        if (denetimYazisi.Length > 0)
+        {
+            Resim(r, w2, ekran, "09-acilis-denetimi");
+        }
+
+        // Denetim, durum yazısı yenilenmeden bittiyse (çok hızlı disk) yazı görülemez; o zaman yalnızca yeni dizinin geldiği denetlenir.
+        r.Dogru(System.Text.RegularExpressions.Regex.IsMatch(denetimYazisi, @"^[\d.]+ öğe · değişiklikler denetleniyor %\d{1,2}$") ||
+                (denetimYazisi.Length == 0 && !ReferenceEquals(kayitli, m2.Dizin)),
+            "açılıştaki denetim sürerken durum: dizinin öğe sayısı ve yüzde (" + (denetimYazisi.Length > 0 ? denetimYazisi : "denetim yazı yenilenmeden bitti: " + w2.DizinMetni) + ")");
         r.Dogru(await Bekle(() => !m2.Taraniyor, 15 * 60000), "kayıtlı dizin: arkadaki tarama da bitti");
+        r.Dogru(await Bekle(() => !ReferenceEquals(m2.Dizin, kayitli) && ReferenceEquals(w2.Sonuclar.Dizin, m2.Dizin), 15000), "denetim bitince sonuçlar yeni dizinle gösteriliyor");
+        await Task.Delay(300);
+        r.Dogru(w2.Liste.SelectedItem is SonucSatiri { Ad: "radeneme fotoğraf.jpg" } s2 && File.Exists(s2.Yol),
+            "denetim bitince seçim aynı dosyada kaldı (" + ((w2.Liste.SelectedItem as SonucSatiri)?.Yol ?? "seçim yok") + ")");
+        r.Dogru(w2.DizinMetni.EndsWith("güncel", StringComparison.Ordinal), "denetim bitince durum: " + w2.DizinMetni);
+        w2.Close();
         m2.Dispose();
 
         try

@@ -42,23 +42,44 @@ Kullanıcıyla her zaman Türkçe konuş. Kısa ve doğrudan ol. Depo herkese a�
   denetiminden geçer:** `apt-get install -y dotnet-sdk-10.0`, sonra `bash yerel/tip-denetimi.sh app/ReliosAra ReliosAra` (ilk sefer ~1 dk kurar).
   XAML'i denetlemez, programı çalıştırmaz.
 
-## DEVİR (16 Aralık 2026, 16:15): yeni oturum önce Relios-k-rp'nin, sonra bu notu oku
-Kullanıcı başka Claude hesabına geçti. Sıra: önce Relios Kırp'ın yapılacakları (onun notundaki DEVİR bölümü), sonra Ara.
+## DEVİR (16 Aralık 2026, 16:45): yeni oturum önce Relios-k-rp'nin, sonra bu notu oku
+Sıra: önce Relios Kırp'ın yapılacakları (onun notundaki DEVİR bölümü), sonra Ara.
 
-- **Kullanıcıya Ara'nın exe'si verildi** (16 Aralık ~16:00, denemesi için): CI 49794963304'ün (42eeb71) derlemesi, SHA-256
-  `75bf41b1d245141f7f4e3bbcb9b6225d912ce81e189f49d584bf05089ae58e4a`. Bilinen tek kusuru: kapattıktan sonraki ~3 sn içinde yeniden açılınca
-  pencere gelmiyor (ikinci kopya "zaten açık" sanıp kapanıyor). Kullanıcının geri bildirimi bekleniyor.
-- **3b9a33f (yüklendi, GitHub sonucu GÖRÜLMEDİ; devirde CI 49802069871 çalışıyordu):** tek pencere el sıkışması. İkinci kopya öne gelme
-  isteği gönderip yanıt bekliyor (`Local\ReliosAra.OneGeldi`, 2 sn); yanıt yoksa (açık kopya kapanıyorsa) tek pencere kilidini 8 sn'ye kadar
-  bekleyip kendisi açılıyor; terk edilmiş kilit (AbandonedMutexException) alınmış sayılıyor. Neden: 6796944'teki düzeltme (kilidi kayıttan önce
-  bırakmak) yetmedi; CI 49799406817'de "kapatıp hemen yeniden açınca pencere gelmedi" iki Windows'ta da düştü (pencere kaybolduğu an ile kilidin
-  bırakıldığı an arasında açılan kopya kapanıyordu). Geri kalan her şey (birim, dizin, pencere, açılışın öbür adımları) geçmişti.
-- **Yapılacaklar:** (1) `gh run list -R soilespubgmobile/Relios-Ara`: açılış denetiminde "Kapatıp hemen yeniden açılış: pencere N ms'de geldi"
-  satırı olmalı, "HATA" olmamalı. Yeşilse yeni exe'yi kullanıcıya ver (win10 işinin günlüğü → `python3 yerel/ci_al.py g.log <klasör>`), neyin
-  değiştiğini bir cümleyle söyle. (2) Aşağıdaki "Sıradaki işler" (tarama hızı, ekran görüntüleri, Kırp'taki bulguların benzeri). (3) Main ve
-  sürüm yayını yalnızca kullanıcının onayıyla.
-- C# değişikliğinden önce: `apt-get install -y dotnet-sdk-10.0`, sonra `bash yerel/tip-denetimi.sh app/ReliosAra ReliosAra`.
+**Bitenler (GitHub'da kanıtlı):**
+- 3b9a33f (tek pencere el sıkışması: kapatıp hemen yeniden açınca pencere geliyor): CI 49802069871 iki Windows'ta yeşil; birim 150 + 150,
+  dizin 44, pencere 41; açılış denetiminde "Kapatıp hemen yeniden açılış: pencere 313 / 319 ms'de geldi (önceki kopya o sırada hâlâ
+  kapanıyordu)". **Bu exe kullanıcıya verildi** (16 Aralık 16:30): SHA-256 `85bd044f39f47345716f488dc955ad370e22c821047319127b67aed649bb3ecc`.
+
+**Kullanıcının 16:25 isteği:** "Relios Ara'yı ne zaman açsam daha önce aranmış dosyalar sıfırdan aranıyor; bir yere kaydetse mi?" Altta
+"Diskler yeniden taranıyor…" yazdığını söyledi: yani kayıt çalışıyor (açılışta yüklenir, hemen aranır); gördüğü, kapalıyken olan
+değişiklikler için açılışta yapılan tam tarama ve 0'dan sayan sayaç. Kullanıcıya anlatıldı (yönetici izni olmadan Windows'un değişiklik
+kaydı okunamaz; tam tarama bu yüzden).
+
+**Bu commit'te (yerel tip denetiminden geçti; GitHub sonucu GÖRÜLMEDİ):**
+- Dizin hazırken yapılan taramada (açılıştaki denetim, Yenile, taşan bildirimler) durum yazısı "1.234.567 öğe · değişiklikler
+  denetleniyor %40": öğe sayısı şimdiki dizinin, yüzde okunanın taramanın başındaki öğe sayısına oranı (`Merkez.DenetimYuzdesi`, en çok 99).
+  İlk taramada eskisi gibi "Diskler taranıyor… N öğe". İpucu yazısı da açıklıyor.
+- **Hata düzeltmesi:** tarama bitip yeni dizin devreye girince canlı yenileme seçili satırı eski dizinin öğe numarasıyla arıyordu; numaralar
+  yeni dizinde başka öğelere denk gelebildiği için seçim başka bir dosyaya kayabiliyordu (sonra Enter başka dosyayı açardı). Şimdi dizin
+  değiştiyse seçili öğe yeni dizinde yoluyla bulunuyor (`AnaPencere.Ara`, `d.Bul(sec.Yol)`).
+- Pencere denetiminin sonu: kayıtlı dizinle açılış artık pencereyle: bir dosya seçilir, denetim sürerken durum yazısının biçimi ("… öğe ·
+  değişiklikler denetleniyor %N") ve ekran görüntüsü `09-acilis-denetimi`; denetim bitince sonuçların yeni dizinle gösterildiği, seçimin aynı
+  dosyada kaldığı ve durumun "güncel" olduğu denetlenir.
+
+**Yapılacaklar:**
+1. Bu commit'in koşusuna bak (`gh run list -R soilespubgmobile/Relios-Ara`); yeşilse yeni exe'yi kullanıcıya ver (win10 işinin günlüğü →
+   `python3 yerel/ci_al.py g.log <klasör>`), neyin değiştiğini bir cümleyle söyle.
+2. Kullanıcıya önerilip sonraya bırakılan: ilk tarama bitmeden kapatılınca hiçbir şey kaydedilmiyor (`KaydetGerekirse` `Hazir` ister), sonraki
+  açılış yine sıfırdan başlar (kullanıcının durumu değil; yeni kurulumda olur). Tasarım: `Tarayici.KlasoruTara` yığını dışarıdan alsın (iptalde
+  taranmamış klasörler yığında kalır); kapanışta yarım dizin + bekleyen klasörler (öğe numarası) kaydedilsin (kayıt sürüm 2; sürüm 1 de
+  okunmalı, yoksa kullanıcının kaydı bir kez çöpe gider); açılışta yarım kayıt yüklenir, önce bekleyen klasörler aynı dizine taranır, bitince
+  kaydedilir. Kapanışta tarama görevleri beklenmeli (`Dispose`). Kullanıcı isterse yapılacak.
+3. Aşağıdaki "Sıradaki işler" (tarama hızı, ekran görüntüleri, Kırp'taki bulguların benzeri). Main ve sürüm yayını yalnızca kullanıcının onayıyla.
+- C# değişikliğinden önce: `apt-get update`, `apt-get install -y dotnet-sdk-10.0`, sonra `bash yerel/tip-denetimi.sh app/ReliosAra ReliosAra`.
   Çekirdek birim denetimleri Linux'ta: Relios-k-rp'deki `yerel/harness` örnek alınarak net10.0 bir proje kur (Cekirdek + Kontrol/BirimDenetimleri).
+
+## Önceki devir (16 Aralık 2026, 16:15; özet)
+Kullanıcıya 42eeb71'in exe'si verilmişti (CI 49794963304, SHA-256 75bf41b1…; kapattıktan sonraki ~3 sn içinde yeniden açılınca pencere gelmiyordu). 3b9a33f bunu düzeltti (yukarıda).
 
 ## Durum (16 Aralık 2026, 15:50) — önce bunu oku
 - **3. koşu** (`49794963304`, 42eeb71), iki Windows'ta **hepsi geçti**: birim 150 / 150 (İngilizce ve Türkçe), dizin 44 / 44 (ağaç listesi
