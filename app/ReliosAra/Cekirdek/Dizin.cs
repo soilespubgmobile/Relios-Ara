@@ -1,0 +1,767 @@
+namespace ReliosAra.Cekirdek;
+
+/// <summary>Arama sorgusu: kelimelerin hepsi adda geçmeli (sırası önemsiz); uzantı ve tür süzgeci isteğe bağlı.</summary>
+internal sealed class Sorgu
+{
+    public Sorgu(string metin, byte tur = 255, bool klasorler = true, bool dosyalar = true)
+    {
+        Metin = metin;
+        var kelimeler = new List<char[]>();
+        var uzantilar = new List<char[]>();
+        var yollar = new List<string>();
+        foreach (var ham in metin.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var k = Katlama.Kat(ham.Trim('"')).Replace('/', '\\');
+            if (k.IndexOf('\\') >= 0)
+            {
+                // Klasör ipucu ("downloads\", "projeler\relios"): öğenin tam yolunda geçmeli.
+                while (k.IndexOf("\\\\", StringComparison.Ordinal) >= 0)
+                {
+                    k = k.Replace("\\\\", "\\");
+                }
+
+                if (k != "\\")
+                {
+                    yollar.Add(k.Trim('*'));
+                }
+
+                continue;
+            }
+
+            if (k.StartsWith("*.", StringComparison.Ordinal) && k.Length > 2 && k.IndexOf('.', 2) < 0)
+            {
+                uzantilar.Add(k.Substring(1).ToCharArray());
+            }
+            else if (k.StartsWith(".", StringComparison.Ordinal) && k.Length > 1 && k.IndexOf('.', 1) < 0)
+            {
+                uzantilar.Add(k.ToCharArray());
+            }
+            else if (k.Length > 0)
+            {
+                kelimeler.Add(k.TrimStart('*').TrimEnd('*').ToCharArray());
+            }
+        }
+
+        Kelimeler = kelimeler.Where(k => k.Length > 0).ToArray();
+        Uzantilar = uzantilar.ToArray();
+        Yollar = yollar.Where(y => y.Length > 0).Distinct(StringComparer.Ordinal).ToArray();
+        Tur = tur;
+        Klasorler = klasorler;
+        Dosyalar = dosyalar;
+    }
+
+    public string Metin { get; }
+
+    public char[][] Kelimeler { get; }
+
+    public char[][] Uzantilar { get; }
+
+    /// <summary>Ters bölü içeren kelimeler (katlanmış): öğenin tam yolunda geçmeli (klasörde sonuna "\" eklenir).</summary>
+    public string[] Yollar { get; }
+
+    /// <summary>255: hepsi; yoksa Turler sabiti.</summary>
+    public byte Tur { get; }
+
+    public bool Klasorler { get; }
+
+    public bool Dosyalar { get; }
+
+    public bool Bos => Kelimeler.Length == 0 && Uzantilar.Length == 0 && Yollar.Length == 0;
+}
+
+/// <summary>
+/// Bütün yerel disklerin dosya ve klasör dizini (bellekte, sıkı dizilerde). Bir öğe: üst klasör, ad, boyut, değiştirilme zamanı,
+/// tür ve bayraklar. Çocuklar her zaman üst klasörlerinden sonra eklenir (klasör boyutları bu sırayla toplanır).
+/// Yazanlar sırayla yazar (kilit); aramalar kilitsiz okur (diziler büyürken eskisi tutarlı kalır, yenisi yayımlanmadan önce doldurulur).
+/// </summary>
+internal sealed class Dizin
+{
+    public const byte BayrakKlasor = 1;
+    public const byte BayrakSilindi = 2;
+    public const byte BayrakBaglanti = 4;
+    public const byte BayrakGizli = 8;
+    private readonly object _yaz = new();
+    private int _sayi;
+    private long _surum;
+
+    public Dizin(int kapasite = 1 << 16, int havuzKapasitesi = 0)
+    {
+        kapasite = Math.Max(16, kapasite);
+        Ust = new int[kapasite];
+        AdBas = new int[kapasite];
+        AdUzun = new ushort[kapasite];
+        Boyut = new long[kapasite];
+        Toplam = new long[kapasite];
+        Zaman = new long[kapasite];
+        Bayrak = new byte[kapasite];
+        Tur = new byte[kapasite];
+        Cocuklar = new List<int>?[kapasite];
+        var h = havuzKapasitesi > 0 ? havuzKapasitesi : kapasite * 16;
+        Havuz = new char[h];
+        KatHavuz = new char[h];
+    }
+
+    public int Sayi => Volatile.Read(ref _sayi);
+
+    public int[] Ust { get; private set; }
+
+    public int[] AdBas { get; private set; }
+
+    public ushort[] AdUzun { get; private set; }
+
+    /// <summary>Dosyanın boyutu (klasörde 0).</summary>
+    public long[] Boyut { get; private set; }
+
+    /// <summary>Klasörde içindekilerin toplamı (ToplamlariHesapla ile), dosyada kendi boyutu.</summary>
+    public long[] Toplam { get; private set; }
+
+    /// <summary>Son değiştirilme (UTC, FILETIME).</summary>
+    public long[] Zaman { get; private set; }
+
+    public byte[] Bayrak { get; private set; }
+
+    public byte[] Tur { get; private set; }
+
+    public List<int>?[] Cocuklar { get; private set; }
+
+    public char[] Havuz { get; private set; }
+
+    public char[] KatHavuz { get; private set; }
+
+    public int HavuzSayi { get; private set; }
+
+    public List<int> Kokler { get; } = new();
+
+    /// <summary>Her değişiklikte artar (pencere yeniler).</summary>
+    public long Surum => Interlocked.Read(ref _surum);
+
+    /// <summary>Silinmemiş öğe sayısı (ToplamlariHesapla günceller).</summary>
+    public int Canli { get; private set; }
+
+    public DateTime OlusturmaUtc { get; set; } = DateTime.UtcNow;
+
+    public bool Klasor(int i) => (Bayrak[i] & BayrakKlasor) != 0;
+
+    public bool Silindi(int i) => (Bayrak[i] & BayrakSilindi) != 0;
+
+    public string Ad(int i) => new(Havuz, AdBas[i], AdUzun[i]);
+
+    /// <summary>Yazanlarla aynı kilitte çalıştırır (kayıt sırasında dizin değişmesin).</summary>
+    public void Kilitli(Action is_)
+    {
+        lock (_yaz)
+        {
+            is_();
+        }
+    }
+
+    /// <summary>Tam yol ("C:\Kullanıcılar\..."); kökte "C:\".</summary>
+    public string Yol(int i)
+    {
+        var parcalar = new List<int>(16);
+        for (var k = i; k >= 0 && parcalar.Count < 1024; k = Ust[k])
+        {
+            parcalar.Add(k);
+        }
+
+        var sb = new StringBuilder(128);
+        for (var p = parcalar.Count - 1; p >= 0; p--)
+        {
+            var k = parcalar[p];
+            sb.Append(Havuz, AdBas[k], AdUzun[k]);
+            if ((p > 0 || Ust[k] < 0) && (sb.Length == 0 || sb[sb.Length - 1] != '\\'))
+            {
+                sb.Append('\\');
+            }
+        }
+
+        return sb.ToString();
+    }
+
+    /// <summary>Üst klasörün yolu ("C:\Kullanıcılar"; kökün kendisinde boş).</summary>
+    public string KlasorYolu(int i)
+    {
+        var u = Ust[i];
+        return u < 0 ? "" : Yol(u);
+    }
+
+    public static byte BayrakOzellikten(bool klasor, uint ozellik)
+    {
+        var b = klasor ? BayrakKlasor : (byte)0;
+        if ((ozellik & 0x400) != 0)
+        {
+            b |= BayrakBaglanti;
+        }
+
+        if ((ozellik & 0x6) != 0)
+        {
+            b |= BayrakGizli; // gizli ya da sistem
+        }
+
+        return b;
+    }
+
+    public int Ekle(int ust, string ad, bool klasor, long boyut, long zaman, uint ozellik)
+    {
+        lock (_yaz)
+        {
+            var uz = Math.Min(ad.Length, ushort.MaxValue);
+            var i = Yer(uz);
+            ad.CopyTo(0, Havuz, HavuzSayi, uz);
+            return Tamamla(i, ust, uz, boyut, zaman, BayrakOzellikten(klasor, ozellik));
+        }
+    }
+
+    /// <summary>Ad bir karakter dizisinden (kayıttan yüklerken; bellek ayırmadan).</summary>
+    public int Ekle(int ust, char[] kaynak, int bas, int uzun, long boyut, long zaman, byte bayrak)
+    {
+        lock (_yaz)
+        {
+            var uz = Math.Min(uzun, ushort.MaxValue);
+            var i = Yer(uz);
+            Array.Copy(kaynak, bas, Havuz, HavuzSayi, uz);
+            return Tamamla(i, ust, uz, boyut, zaman, (byte)(bayrak & (BayrakKlasor | BayrakBaglanti | BayrakGizli)));
+        }
+    }
+
+    private int Yer(int uz)
+    {
+        var i = _sayi;
+        if (i >= Ust.Length)
+        {
+            Buyut(Ust.Length * 2);
+        }
+
+        if (HavuzSayi + uz > Havuz.Length)
+        {
+            var yeni = Math.Max(Havuz.Length + Havuz.Length / 2, HavuzSayi + uz + 4096);
+            var h = new char[yeni];
+            Array.Copy(Havuz, h, HavuzSayi);
+            var kh = new char[yeni];
+            Array.Copy(KatHavuz, kh, HavuzSayi);
+            KatHavuz = kh;
+            Havuz = h;
+        }
+
+        return i;
+    }
+
+    private int Tamamla(int i, int ust, int uz, long boyut, long zaman, byte bayrak)
+    {
+        Katlama.Kat(Havuz, HavuzSayi, uz, KatHavuz, HavuzSayi);
+        var klasor = (bayrak & BayrakKlasor) != 0;
+        Ust[i] = ust;
+        AdBas[i] = HavuzSayi;
+        AdUzun[i] = (ushort)uz;
+        Boyut[i] = klasor ? 0 : boyut;
+        Toplam[i] = klasor ? 0 : boyut;
+        Zaman[i] = zaman;
+        Bayrak[i] = bayrak;
+        Tur[i] = klasor ? Turler.Klasor : Turler.Bul(KatHavuz, HavuzSayi, uz);
+        HavuzSayi += uz;
+        if (ust >= 0)
+        {
+            (Cocuklar[ust] ??= new List<int>(4)).Add(i);
+        }
+        else
+        {
+            Kokler.Add(i);
+        }
+
+        Volatile.Write(ref _sayi, i + 1);
+        Interlocked.Increment(ref _surum);
+        return i;
+    }
+
+    private void Buyut(int yeni)
+    {
+        int[] Kopya(int[] a)
+        {
+            var b = new int[yeni];
+            Array.Copy(a, b, _sayi);
+            return b;
+        }
+
+        long[] KopyaL(long[] a)
+        {
+            var b = new long[yeni];
+            Array.Copy(a, b, _sayi);
+            return b;
+        }
+
+        byte[] KopyaB(byte[] a)
+        {
+            var b = new byte[yeni];
+            Array.Copy(a, b, _sayi);
+            return b;
+        }
+
+        var uz = new ushort[yeni];
+        Array.Copy(AdUzun, uz, _sayi);
+        var c = new List<int>?[yeni];
+        Array.Copy(Cocuklar, c, _sayi);
+        // Önce yeni diziler hazırlanır, sonra yayımlanır (okuyanlar eski ya da yeni tutarlı diziyi görür).
+        var ust = Kopya(Ust);
+        var adBas = Kopya(AdBas);
+        var boyut = KopyaL(Boyut);
+        var toplam = KopyaL(Toplam);
+        var zaman = KopyaL(Zaman);
+        var bayrak = KopyaB(Bayrak);
+        var tur = KopyaB(Tur);
+        AdBas = adBas;
+        AdUzun = uz;
+        Boyut = boyut;
+        Toplam = toplam;
+        Zaman = zaman;
+        Bayrak = bayrak;
+        Tur = tur;
+        Cocuklar = c;
+        Ust = ust;
+    }
+
+    /// <summary>Tarama bitince fazla ayrılmış yer bırakılır (diziler tam boyuta iner; okuyanlar eski dizileri tutarlı görür).</summary>
+    public void Sikistir()
+    {
+        lock (_yaz)
+        {
+            var hedef = _sayi + Math.Max(1024, _sayi / 64);
+            if (Ust.Length > hedef + hedef / 8)
+            {
+                Buyut(hedef);
+            }
+
+            var havuzHedef = HavuzSayi + Math.Max(65536, HavuzSayi / 64);
+            if (Havuz.Length > havuzHedef + havuzHedef / 8)
+            {
+                var h = new char[havuzHedef];
+                Array.Copy(Havuz, h, HavuzSayi);
+                var kh = new char[havuzHedef];
+                Array.Copy(KatHavuz, kh, HavuzSayi);
+                KatHavuz = kh;
+                Havuz = h;
+            }
+
+            for (var i = 0; i < _sayi; i++)
+            {
+                if (Cocuklar[i] is { } c && c.Capacity > c.Count + 8)
+                {
+                    c.TrimExcess();
+                }
+            }
+        }
+    }
+
+    public void Guncelle(int i, long boyut, long zaman)
+    {
+        lock (_yaz)
+        {
+            if (!Klasor(i))
+            {
+                Boyut[i] = boyut;
+                Toplam[i] = boyut;
+            }
+
+            Zaman[i] = zaman;
+            Interlocked.Increment(ref _surum);
+        }
+    }
+
+    /// <summary>Öğeyi (klasörse içindekilerle birlikte) silinmiş işaretler.</summary>
+    public void Sil(int i)
+    {
+        lock (_yaz)
+        {
+            var yigin = new Stack<int>();
+            yigin.Push(i);
+            while (yigin.Count > 0)
+            {
+                var k = yigin.Pop();
+                Bayrak[k] |= BayrakSilindi;
+                if (Cocuklar[k] is { } c)
+                {
+                    foreach (var x in c)
+                    {
+                        yigin.Push(x);
+                    }
+
+                    Cocuklar[k] = null;
+                }
+            }
+
+            var u = Ust[i];
+            if (u >= 0)
+            {
+                Cocuklar[u]?.Remove(i);
+            }
+
+            Interlocked.Increment(ref _surum);
+        }
+    }
+
+    /// <summary>Klasörün çocukları (kopya; yazanla aynı kilitte alınır).</summary>
+    public int[] CocuklariAl(int i)
+    {
+        lock (_yaz)
+        {
+            return Cocuklar[i]?.ToArray() ?? Array.Empty<int>();
+        }
+    }
+
+    /// <summary>Klasör boyutlarını (içindekilerin toplamı) hesaplar. Çocuklar üstlerinden sonra geldiği için tek geçiş yeter.</summary>
+    public void ToplamlariHesapla()
+    {
+        lock (_yaz)
+        {
+            var n = _sayi;
+            var canli = 0;
+            var toplam = new long[Toplam.Length];
+            for (var i = n - 1; i >= 0; i--)
+            {
+                if ((Bayrak[i] & BayrakSilindi) != 0)
+                {
+                    continue;
+                }
+
+                canli++;
+                if ((Bayrak[i] & BayrakKlasor) == 0)
+                {
+                    toplam[i] = Boyut[i];
+                }
+
+                var u = Ust[i];
+                if (u >= 0)
+                {
+                    toplam[u] += toplam[i];
+                }
+            }
+
+            // Hesap ayrı dizide yapılıp bir kerede yayımlanır (o sırada okuyan yarım toplam görmez).
+            Toplam = toplam;
+            Canli = canli;
+        }
+    }
+
+    /// <summary>Yolu verilen öğe (büyük / küçük harf gözetmeden); yoksa -1. Kökler disk ("C:") ya da klasör yolu olabilir.</summary>
+    public int Bul(string yol)
+    {
+        if (string.IsNullOrEmpty(yol))
+        {
+            return -1;
+        }
+
+        yol = yol.TrimEnd('\\');
+        int k = -1, kokUzun = -1;
+        foreach (var r in Kokler.ToArray())
+        {
+            if (Silindi(r))
+            {
+                continue;
+            }
+
+            var ad = Ad(r).TrimEnd('\\');
+            if (ad.Length > kokUzun && yol.Length >= ad.Length && string.Compare(yol, 0, ad, 0, ad.Length, StringComparison.OrdinalIgnoreCase) == 0 &&
+                (yol.Length == ad.Length || yol[ad.Length] == '\\'))
+            {
+                k = r;
+                kokUzun = ad.Length;
+            }
+        }
+
+        if (k < 0)
+        {
+            return -1;
+        }
+
+        foreach (var parca in yol.Substring(kokUzun).Split(new[] { '\\' }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var bulundu = -1;
+            foreach (var x in CocuklariAl(k))
+            {
+                if (AdEsit(x, parca) && !Silindi(x))
+                {
+                    bulundu = x;
+                    break;
+                }
+            }
+
+            if (bulundu < 0)
+            {
+                return -1;
+            }
+
+            k = bulundu;
+        }
+
+        return k;
+    }
+
+    /// <summary>Öğenin adı verilen adla aynı mı (Windows gibi büyük / küçük harf gözetmeden).</summary>
+    public bool AdEsit(int i, string ad)
+    {
+        if (AdUzun[i] != ad.Length)
+        {
+            return false;
+        }
+
+        var h = Havuz;
+        var bas = AdBas[i];
+        for (var j = 0; j < ad.Length; j++)
+        {
+            var a = h[bas + j];
+            var b = ad[j];
+            if (a != b && char.ToUpperInvariant(a) != char.ToUpperInvariant(b))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    // ------------------------------------------------------------------ arama
+
+    /// <summary>Sorguya uyan öğeler (sırasız). Çok çekirdekte parçalara bölünerek taranır.</summary>
+    public int[] Ara(Sorgu q, CancellationToken iptal)
+    {
+        var n = Sayi;
+        var bayrak = Bayrak;
+        var tur = Tur;
+        var adBas = AdBas;
+        var adUzun = AdUzun;
+        var ust = Ust;
+        var kat = KatHavuz;
+        n = Math.Min(n, Math.Min(Math.Min(bayrak.Length, tur.Length), Math.Min(Math.Min(adBas.Length, adUzun.Length), ust.Length)));
+        const int Dilim = 1 << 15;
+        var dilimSayisi = (n + Dilim - 1) / Dilim;
+        var sonuclar = new List<int>[dilimSayisi];
+        Parallel.For(0, dilimSayisi, new ParallelOptions { CancellationToken = iptal, MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount) }, d =>
+        {
+            var l = new List<int>();
+            Dictionary<int, string>? yollar = q.Yollar.Length > 0 ? new Dictionary<int, string>() : null;
+            var son = Math.Min(n, (d + 1) * Dilim);
+            for (var i = d * Dilim; i < son; i++)
+            {
+                if ((i & 4095) == 0 && iptal.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                var b = bayrak[i];
+                if ((b & BayrakSilindi) != 0)
+                {
+                    continue;
+                }
+
+                var klasor = (b & BayrakKlasor) != 0;
+                if ((klasor && !q.Klasorler) || (!klasor && !q.Dosyalar))
+                {
+                    continue;
+                }
+
+                if (q.Tur != 255 && tur[i] != q.Tur)
+                {
+                    continue;
+                }
+
+                var bas = adBas[i];
+                var uz = adUzun[i];
+                if (bas + uz > kat.Length)
+                {
+                    continue;
+                }
+
+                if (!Uyar(kat, bas, uz, q))
+                {
+                    continue;
+                }
+
+                if (yollar is not null && !YoldaGecer(i, ust[i], klasor, kat, bas, uz, q.Yollar, yollar))
+                {
+                    continue;
+                }
+
+                l.Add(i);
+            }
+
+            sonuclar[d] = l;
+        });
+        iptal.ThrowIfCancellationRequested();
+        var toplam = sonuclar.Sum(x => x?.Count ?? 0);
+        var dizi = new int[toplam];
+        var k = 0;
+        foreach (var l in sonuclar)
+        {
+            if (l is null)
+            {
+                continue;
+            }
+
+            l.CopyTo(dizi, k);
+            k += l.Count;
+        }
+
+        return dizi;
+    }
+
+    /// <summary>Klasör ipuçları öğenin katlanmış tam yolunda geçiyor mu (klasörde sona "\" eklenir).</summary>
+    private bool YoldaGecer(int i, int ust, bool klasor, char[] kat, int bas, int uz, string[] yollar, Dictionary<int, string> onbellek)
+    {
+        string ustYol;
+        if (ust < 0)
+        {
+            ustYol = "";
+        }
+        else if (!onbellek.TryGetValue(ust, out ustYol!))
+        {
+            ustYol = Katlama.Kat(Yol(ust));
+            if (!ustYol.EndsWith("\\", StringComparison.Ordinal))
+            {
+                ustYol += "\\";
+            }
+
+            if (onbellek.Count > 4096)
+            {
+                onbellek.Clear();
+            }
+
+            onbellek[ust] = ustYol;
+        }
+
+        string? tam = null;
+        foreach (var y in yollar)
+        {
+            if (ustYol.IndexOf(y, StringComparison.Ordinal) >= 0)
+            {
+                continue;
+            }
+
+            if (tam is null)
+            {
+                var sb = new StringBuilder(ustYol.Length + uz + 1);
+                sb.Append(ustYol).Append(kat, bas, uz);
+                if (klasor || ust < 0)
+                {
+                    sb.Append('\\');
+                }
+
+                tam = sb.ToString();
+            }
+
+            if (tam.IndexOf(y, StringComparison.Ordinal) < 0)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    internal static bool Uyar(char[] kat, int bas, int uz, Sorgu q)
+    {
+        foreach (var u in q.Uzantilar)
+        {
+            if (uz < u.Length + 1)
+            {
+                return false;
+            }
+
+            var s = bas + uz - u.Length;
+            for (var j = 0; j < u.Length; j++)
+            {
+                if (kat[s + j] != u[j])
+                {
+                    return false;
+                }
+            }
+        }
+
+        foreach (var w in q.Kelimeler)
+        {
+            if (!Icerir(kat, bas, uz, w))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool Icerir(char[] kat, int bas, int uz, char[] w)
+    {
+        var wl = w.Length;
+        if (wl > uz)
+        {
+            return false;
+        }
+
+        var ilk = w[0];
+        var son = bas + uz - wl;
+        for (var i = bas; i <= son; i++)
+        {
+            if (kat[i] != ilk)
+            {
+                continue;
+            }
+
+            var j = 1;
+            while (j < wl && kat[i + j] == w[j])
+            {
+                j++;
+            }
+
+            if (j == wl)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>İki öğeyi adlarına göre karşılaştırır (büyük / küçük harf ve Türkçe karakter gözetmeden, sonra tam ad).</summary>
+    public int AdKarsilastir(int a, int b)
+    {
+        var kat = KatHavuz;
+        int ab = AdBas[a], au = AdUzun[a], bb = AdBas[b], bu = AdUzun[b];
+        var m = Math.Min(au, bu);
+        for (var i = 0; i < m; i++)
+        {
+            var d = kat[ab + i] - kat[bb + i];
+            if (d != 0)
+            {
+                return d;
+            }
+        }
+
+        if (au != bu)
+        {
+            return au - bu;
+        }
+
+        var h = Havuz;
+        for (var i = 0; i < m; i++)
+        {
+            var d = h[ab + i] - h[bb + i];
+            if (d != 0)
+            {
+                return d;
+            }
+        }
+
+        return a - b;
+    }
+
+    /// <summary>Adın ilk dört katlanmış karakteri tek sayıda (sıralamayı hızlandırır; eşitler AdKarsilastir ile ayrılır).</summary>
+    public ulong AdAnahtari(int i)
+    {
+        var kat = KatHavuz;
+        int bas = AdBas[i], uz = AdUzun[i];
+        ulong k = 0;
+        for (var j = 0; j < 4; j++)
+        {
+            k = (k << 16) | (j < uz ? kat[bas + j] : (char)0);
+        }
+
+        return k;
+    }
+}

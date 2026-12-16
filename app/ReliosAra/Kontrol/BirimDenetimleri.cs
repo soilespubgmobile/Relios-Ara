@@ -1,0 +1,436 @@
+using ReliosAra.Cekirdek;
+
+namespace ReliosAra.Kontrol;
+
+/// <summary>
+/// Diske ve Windows'a dokunmayan denetimler: harf katlama, tür, sorgu, dizin (ekleme, bulma, silme, boyut), arama, sıralama,
+/// son değişenler süzgeci, kayıt (yazma, okuma, bozuk kayıt), eşzamanlı okuma / yazma. Linux'ta da derlenir (yerel deneme).
+/// </summary>
+internal static class BirimDenetimleri
+{
+    public static void Calistir(Rapor r)
+    {
+        KatlamaDenetimi(r);
+        TurDenetimi(r);
+        SorguDenetimi(r);
+        DizinDenetimi(r);
+        SiralamaDenetimi(r);
+        KisiselDenetimi(r);
+        KayitDenetimi(r);
+        BicimDenetimi(r);
+        EszamanliDenetim(r);
+    }
+
+    // ------------------------------------------------------------------ katlama
+
+    private static void KatlamaDenetimi(Rapor r)
+    {
+        r.Esit(Katlama.Kat("KIRP"), "kirp", "katlama: büyük harf");
+        r.Esit(Katlama.Kat("Kırp"), "kirp", "katlama: ı → i");
+        r.Esit(Katlama.Kat("İSTANBUL ışık"), "istanbul isik", "katlama: İ ve ı");
+        r.Esit(Katlama.Kat("ŞĞÜÖÇ şğüöç"), "sguoc sguoc", "katlama: Türkçe harfler");
+        r.Esit(Katlama.Kat("Café Ärger Ñandú"), "cafe arger nandu", "katlama: aksanlı harfler");
+        r.Esit(Katlama.Kat("a-b_c.1 (2) [3]"), "a-b_c.1 (2) [3]", "katlama: işaretler ve rakamlar değişmez");
+        r.Esit(Katlama.Kat("ДОМ"), "дом", "katlama: başka alfabe küçülür");
+        r.Esit(Katlama.Kat(""), "", "katlama: boş");
+    }
+
+    // ------------------------------------------------------------------ tür
+
+    private static byte Tur(string ad)
+    {
+        var k = Katlama.Kat(ad).ToCharArray();
+        return Turler.Bul(k, 0, k.Length);
+    }
+
+    private static void TurDenetimi(Rapor r)
+    {
+        r.Esit(Tur("video.MP4"), Turler.Video, "tür: .MP4 video");
+        r.Esit(Tur("Tatil Fotoğrafı.JPEG"), Turler.Resim, "tür: .JPEG resim");
+        r.Esit(Tur("şarkı.flac"), Turler.Ses, "tür: .flac ses");
+        r.Esit(Tur("Fatura.pdf"), Turler.Belge, "tür: .pdf belge");
+        r.Esit(Tur("yedek.tar.gz"), Turler.Arsiv, "tür: .tar.gz arşiv");
+        r.Esit(Tur("Kurulum.msixbundle"), Turler.Program, "tür: en uzun uzantı (.msixbundle)");
+        r.Esit(Tur("m2.m2ts"), Turler.Video, "tür: rakamlı uzantı (.m2ts)");
+        r.Esit(Tur("3gp"), Turler.Diger, "tür: noktasız ad");
+        r.Esit(Tur(".gitignore"), Turler.Diger, "tür: noktayla başlayan ad");
+        r.Esit(Tur("sonu nokta."), Turler.Diger, "tür: noktayla biten ad");
+        r.Esit(Tur("a.cokuzunbiruzanti"), Turler.Diger, "tür: tanınmayan uzun uzantı");
+        r.Esit(Tur("a.mp4.part"), Turler.Diger, "tür: yalnızca son uzantı sayılır");
+        r.Esit(Tur("a.ö"), Turler.Diger, "tür: harf dışı uzantı");
+        r.Esit(Turler.Ad(Turler.Arsiv), "Arşiv", "tür adı");
+    }
+
+    // ------------------------------------------------------------------ sorgu
+
+    private static string Yaz(char[][] a) => string.Join("|", a.Select(x => new string(x)));
+
+    private static void SorguDenetimi(Rapor r)
+    {
+        var q = new Sorgu("Tatil  2024");
+        r.Esit(Yaz(q.Kelimeler), "tatil|2024", "sorgu: kelimeler (fazla boşluk)");
+        q = new Sorgu(".PDF fatura");
+        r.Esit(Yaz(q.Uzantilar) + "/" + Yaz(q.Kelimeler), ".pdf/fatura", "sorgu: .uzantı");
+        q = new Sorgu("*.Mp4");
+        r.Esit(Yaz(q.Uzantilar), ".mp4", "sorgu: *.uzantı");
+        q = new Sorgu("\"Fatura\" *rapor*");
+        r.Esit(Yaz(q.Kelimeler), "fatura|rapor", "sorgu: tırnak ve yıldız atılır");
+        q = new Sorgu("Downloads\\ .mp4");
+        r.Esit(string.Join("|", q.Yollar) + "/" + Yaz(q.Uzantilar), "downloads\\/.mp4", "sorgu: klasör ipucu");
+        q = new Sorgu("C:/Users//Relio");
+        r.Esit(string.Join("|", q.Yollar), "c:\\users\\relio", "sorgu: / ve çift \\ düzeltilir");
+        q = new Sorgu(".tar.gz");
+        r.Esit(Yaz(q.Kelimeler) + "/" + q.Uzantilar.Length, ".tar.gz/0", "sorgu: iki noktalı ifade kelime olarak aranır");
+        r.Dogru(new Sorgu("  ").Bos && new Sorgu("*").Bos && new Sorgu("\\").Bos, "sorgu: boş, yalnızca * ya da \\");
+        r.Dogru(!new Sorgu("a").Bos, "sorgu: tek harf boş değil");
+    }
+
+    // ------------------------------------------------------------------ dizin
+
+    /// <summary>Denetim dizini (C: kökü, bilinen ağaç). Zamanlar: dakika numarası.</summary>
+    internal sealed class Agac
+    {
+        public readonly Dizin D = new(16);
+        public readonly Dictionary<string, int> No = new(StringComparer.Ordinal);
+        public static readonly long T0 = new DateTime(2026, 12, 1, 12, 0, 0, DateTimeKind.Utc).ToFileTimeUtc();
+
+        public int Ekle(string yol, long boyut = -1, int dakika = 0, uint ozellik = 0)
+        {
+            var klasor = boyut < 0;
+            var ayrac = yol.LastIndexOf('\\');
+            var ust = ayrac < 0 ? -1 : No[yol.Substring(0, ayrac)];
+            var ad = ayrac < 0 ? yol : yol.Substring(ayrac + 1);
+            var i = D.Ekle(ust, ad, klasor, klasor ? 0 : boyut, T0 + dakika * 600_000_000L, klasor ? ozellik | 0x10 : ozellik);
+            No[yol] = i;
+            return i;
+        }
+    }
+
+    internal static Agac OrnekAgac()
+    {
+        var a = new Agac();
+        a.Ekle("C:");
+        a.Ekle("C:\\Users");
+        a.Ekle("C:\\Users\\relio");
+        a.Ekle("C:\\Users\\relio\\Downloads");
+        a.Ekle("C:\\Users\\relio\\Downloads\\tatil-2024.mp4", 1000, 10);
+        a.Ekle("C:\\Users\\relio\\Downloads\\Fatura Ocak.PDF", 2000, 20);
+        a.Ekle("C:\\Users\\relio\\Downloads\\KIRP.txt", 10, 30);
+        a.Ekle("C:\\Users\\relio\\AppData");
+        a.Ekle("C:\\Users\\relio\\AppData\\log.txt", 5, 90);
+        a.Ekle("C:\\Users\\relio\\.gizli");
+        a.Ekle("C:\\Users\\relio\\.gizli\\not.txt", 7, 80);
+        a.Ekle("C:\\Users\\relio\\gizli-dosya.txt", 3, 85, 0x2);
+        a.Ekle("C:\\Users\\relio\\gelecek.txt", 4, 60 * 24 * 3650);
+        a.Ekle("C:\\Users\\Public");
+        a.Ekle("C:\\Windows");
+        a.Ekle("C:\\Windows\\System32");
+        a.Ekle("C:\\Windows\\System32\\kernel32.dll", 50000, 70);
+        a.Ekle("C:\\Proje");
+        a.Ekle("C:\\Proje\\Relios");
+        a.Ekle("C:\\Proje\\Relios\\Kırp.exe", 70000, 40);
+        a.Ekle("C:\\Proje\\büyük.iso", 900000, 50);
+        a.Ekle("C:\\Proje\\bağlantı", -1, 0, 0x400);
+        a.D.ToplamlariHesapla();
+        return a;
+    }
+
+    private static string[] Ara(Agac a, string metin, byte tur = 255, bool klasorler = true, bool dosyalar = true) =>
+        a.D.Ara(new Sorgu(metin, tur, klasorler, dosyalar), CancellationToken.None).Select(i => a.D.Yol(i)).OrderBy(x => x, StringComparer.Ordinal).ToArray();
+
+    private static void DizinDenetimi(Rapor r)
+    {
+        var a = OrnekAgac();
+        var d = a.D;
+        r.Esit(d.Sayi, 22, "dizin: öğe sayısı");
+        r.Esit(d.Canli, 22, "dizin: canlı öğe sayısı");
+        r.Esit(d.Yol(a.No["C:"]), "C:\\", "dizin: kökün yolu");
+        r.Esit(d.Yol(a.No["C:\\Users\\relio\\Downloads\\tatil-2024.mp4"]), "C:\\Users\\relio\\Downloads\\tatil-2024.mp4", "dizin: tam yol");
+        r.Esit(d.KlasorYolu(a.No["C:\\Users\\relio\\Downloads\\tatil-2024.mp4"]), "C:\\Users\\relio\\Downloads", "dizin: klasör yolu");
+        r.Esit(d.KlasorYolu(a.No["C:\\Users"]), "C:\\", "dizin: kökteki öğenin klasörü");
+        r.Esit(d.KlasorYolu(a.No["C:"]), "", "dizin: kökün klasörü yok");
+        r.Esit(d.Bul("C:\\Users\\relio\\Downloads\\tatil-2024.mp4"), a.No["C:\\Users\\relio\\Downloads\\tatil-2024.mp4"], "bul: tam yol");
+        r.Esit(d.Bul("c:\\USERS\\Relio\\downloads\\"), a.No["C:\\Users\\relio\\Downloads"], "bul: büyük / küçük harf ve sondaki \\");
+        r.Esit(d.Bul("C:\\"), a.No["C:"], "bul: kök (C:\\)");
+        r.Esit(d.Bul("C:"), a.No["C:"], "bul: kök (C:)");
+        r.Esit(d.Bul("C:\\Users\\yok"), -1, "bul: olmayan");
+        r.Esit(d.Bul("D:\\Users"), -1, "bul: olmayan disk");
+        r.Esit(d.Bul(""), -1, "bul: boş yol");
+
+        // Klasör toplamları.
+        r.Esit(d.Toplam[a.No["C:\\Users\\relio\\Downloads"]], 3010L, "toplam: klasör");
+        r.Esit(d.Toplam[a.No["C:\\Users\\relio"]], 3010L + 5 + 7 + 3 + 4, "toplam: iç içe klasör");
+        r.Esit(d.Toplam[a.No["C:"]], 3010L + 5 + 7 + 3 + 4 + 50000 + 70000 + 900000, "toplam: kök");
+        r.Esit(d.Boyut[a.No["C:\\Users"]], 0L, "boyut: klasörde 0");
+
+        // Arama.
+        r.Esit(string.Join("|", Ara(a, "tatil")), "C:\\Users\\relio\\Downloads\\tatil-2024.mp4", "ara: tek kelime");
+        r.Esit(Ara(a, "TATİL 2024").Length, 1, "ara: büyük harf, Türkçe İ, iki kelime");
+        r.Esit(Ara(a, "2024 tatil").Length, 1, "ara: kelime sırası önemsiz");
+        r.Esit(Ara(a, "tatil 2025").Length, 0, "ara: kelimelerin hepsi geçmeli");
+        r.Esit(string.Join("|", Ara(a, "kirp")), "C:\\Proje\\Relios\\Kırp.exe|C:\\Users\\relio\\Downloads\\KIRP.txt", "ara: kirp → Kırp ve KIRP");
+        r.Esit(Ara(a, "kırp").Length, 2, "ara: kırp → aynısı");
+        r.Esit(string.Join("|", Ara(a, ".pdf")), "C:\\Users\\relio\\Downloads\\Fatura Ocak.PDF", "ara: uzantı");
+        r.Esit(Ara(a, "*.PDF fatura ocak").Length, 1, "ara: uzantı + kelimeler (boşluklu ad)");
+        r.Esit(Ara(a, ".df").Length, 0, "ara: uzantı tam eşleşmeli (.df ≠ .pdf)");
+        r.Esit(string.Join("|", Ara(a, "", Turler.Video)), "C:\\Users\\relio\\Downloads\\tatil-2024.mp4", "ara: yalnızca tür (video)");
+        r.Esit(string.Join("|", Ara(a, "relio", Turler.Klasor)), "C:\\Proje\\Relios|C:\\Users\\relio", "ara: tür klasör (relio, Relios)");
+        r.Esit(Ara(a, "relio", 255, klasorler: false).Length, 0, "ara: klasörler hariç");
+        r.Esit(Ara(a, "relio", 255, dosyalar: false).Length, 2, "ara: dosyalar hariç");
+        r.Esit(Ara(a, "kernel32.dll").Length, 1, "ara: tam ad (noktalı)");
+        r.Esit(Ara(a, "büyük").Length, 1, "ara: ü");
+        r.Esit(Ara(a, "buyuk").Length, 1, "ara: buyuk → büyük");
+        r.Esit(string.Join("|", Ara(a, "downloads\\")),
+            "C:\\Users\\relio\\Downloads|C:\\Users\\relio\\Downloads\\Fatura Ocak.PDF|C:\\Users\\relio\\Downloads\\KIRP.txt|C:\\Users\\relio\\Downloads\\tatil-2024.mp4",
+            "ara: klasör ipucu (klasör ve içindekiler)");
+        r.Esit(Ara(a, "downloads\\ .mp4").Length, 1, "ara: klasör ipucu + uzantı");
+        r.Esit(string.Join("|", Ara(a, "proje\\relios")), "C:\\Proje\\Relios|C:\\Proje\\Relios\\Kırp.exe", "ara: iki klasörlü ipucu");
+        r.Esit(string.Join("|", Ara(a, "relios\\kırp")), "C:\\Proje\\Relios\\Kırp.exe", "ara: klasör + ad ipucu (Türkçe harf)");
+        r.Esit(Ara(a, "c:\\users\\").Length, 13, "ara: tam yol ipucu (C:\\Users altındakiler)");
+        r.Esit(Ara(a, "users\\ tatil").Length, 1, "ara: ipucu + kelime");
+        r.Esit(Ara(a, "windows\\ tatil").Length, 0, "ara: ipucu tutmuyor");
+
+        // Güncelleme ve silme.
+        d.Guncelle(a.No["C:\\Users\\relio\\Downloads\\KIRP.txt"], 110, a.D.Zaman[a.No["C:\\Users\\relio\\Downloads\\KIRP.txt"]]);
+        d.ToplamlariHesapla();
+        r.Esit(d.Toplam[a.No["C:\\Users\\relio\\Downloads"]], 3110L, "güncelle: klasör toplamı değişti");
+        var surum = d.Surum;
+        d.Sil(a.No["C:\\Users\\relio\\Downloads"]);
+        r.Dogru(d.Surum > surum, "sil: sürüm arttı");
+        r.Esit(Ara(a, "tatil").Length, 0, "sil: içindekiler de silindi");
+        r.Esit(d.Bul("C:\\Users\\relio\\Downloads"), -1, "sil: silinen bulunmuyor");
+        r.Esit(d.Bul("C:\\Users\\relio\\Downloads\\KIRP.txt"), -1, "sil: silinenin içindeki bulunmuyor");
+        d.ToplamlariHesapla();
+        r.Esit(d.Canli, 18, "sil: canlı öğe sayısı");
+        r.Esit(d.Toplam[a.No["C:\\Users\\relio"]], 5L + 7 + 3 + 4, "sil: üst klasörün toplamı azaldı");
+        var yeni = d.Ekle(a.No["C:\\Users\\relio"], "Downloads", true, 0, Agac.T0, 0x10);
+        d.Ekle(yeni, "yeni.mp4", false, 77, Agac.T0, 0);
+        r.Esit(d.Bul("C:\\Users\\relio\\Downloads\\yeni.mp4"), yeni + 1, "sil + yeniden ekle: aynı adla yeni klasör");
+        r.Esit(Ara(a, "downloads\\").Length, 2, "sil + yeniden ekle: arama yeni klasörü buluyor");
+    }
+
+    // ------------------------------------------------------------------ sıralama
+
+    private static void SiralamaDenetimi(Rapor r)
+    {
+        var d = new Dizin(16);
+        var kok = d.Ekle(-1, "C:", true, 0, 0, 0x10);
+        var adlar = new[] { "b", "A", "ç", "c", "Ç2", "a", "abcd1", "abcd0", "ABCD2", "abc", "İzmir", "ılık", "Ilgaz" };
+        foreach (var ad in adlar)
+        {
+            d.Ekle(kok, ad, false, 0, 0, 0);
+        }
+
+        var hepsi = Enumerable.Range(1, adlar.Length).ToArray();
+        var sirali = Siralayici.Sirala(d, (int[])hepsi.Clone(), Siralama.Ad, false, CancellationToken.None).Select(d.Ad).ToArray();
+        r.Esit(string.Join(" ", sirali), "A a abc abcd0 abcd1 ABCD2 b c ç Ç2 Ilgaz ılık İzmir", "sırala: ada göre (Türkçe harfler ve büyük harf)");
+        var ters = Siralayici.Sirala(d, (int[])hepsi.Clone(), Siralama.Ad, true, CancellationToken.None).Select(d.Ad).ToArray();
+        r.Esit(string.Join(" ", ters), string.Join(" ", sirali.Reverse()), "sırala: ada göre ters");
+
+        // Hızlı sıralama, karşılaştırmayla yapılan sıralamayla birebir aynı olmalı (çok sayıda rastgele ad, ortak önekler).
+        var rnd = new Random(12345);
+        const string Harfler = "aAbBcCçÇdeEgğGĞiİıIoOöÖsSşŞuUüÜ0123 ._-";
+        var d2 = new Dizin(16);
+        var k2 = d2.Ekle(-1, "C:", true, 0, 0, 0x10);
+        for (var i = 0; i < 20000; i++)
+        {
+            var uz = 1 + rnd.Next(9);
+            var sb = new StringBuilder(rnd.Next(4) == 0 ? "abcd" : "");
+            for (var j = 0; j < uz; j++)
+            {
+                sb.Append(Harfler[rnd.Next(Harfler.Length)]);
+            }
+
+            d2.Ekle(k2, sb.ToString(), false, 0, 0, 0);
+        }
+
+        var dizi = Enumerable.Range(1, 20000).ToArray();
+        var hizli = (int[])dizi.Clone();
+        Siralayici.AdaGoreSirala(d2, hizli, CancellationToken.None);
+        var yavas = (int[])dizi.Clone();
+        Array.Sort(yavas, d2.AdKarsilastir);
+        r.Dogru(hizli.SequenceEqual(yavas), "sırala: hızlı ada göre sıralama karşılaştırmalıyla aynı (20.000 rastgele ad)");
+
+        var a = OrnekAgac();
+        var dosyalar = a.D.Ara(new Sorgu("", 255, klasorler: false), CancellationToken.None);
+        var boyut = Siralayici.Sirala(a.D, (int[])dosyalar.Clone(), Siralama.Boyut, true, CancellationToken.None);
+        r.Esit(a.D.Ad(boyut[0]) + "," + a.D.Ad(boyut[1]), "büyük.iso,Kırp.exe", "sırala: boyuta göre büyükten küçüğe");
+        var tarih = Siralayici.Sirala(a.D, (int[])dosyalar.Clone(), Siralama.Tarih, false, CancellationToken.None);
+        r.Esit(a.D.Ad(tarih[0]), "tatil-2024.mp4", "sırala: tarihe göre eskiden yeniye");
+        var klasorler = a.D.Ara(new Sorgu("", 255, dosyalar: false), CancellationToken.None);
+        var kb = Siralayici.Sirala(a.D, (int[])klasorler.Clone(), Siralama.Boyut, true, CancellationToken.None);
+        r.Esit(a.D.Ad(kb[0]) + "," + a.D.Ad(kb[1]), "C:,Proje", "sırala: klasörler içindekilerin toplamına göre");
+        var kl = Siralayici.Sirala(a.D, a.D.Ara(new Sorgu(".txt"), CancellationToken.None), Siralama.Klasor, false, CancellationToken.None).Select(a.D.Yol).ToArray();
+        r.Esit(string.Join("|", kl),
+            "C:\\Users\\relio\\gelecek.txt|C:\\Users\\relio\\gizli-dosya.txt|C:\\Users\\relio\\.gizli\\not.txt|C:\\Users\\relio\\AppData\\log.txt|C:\\Users\\relio\\Downloads\\KIRP.txt",
+            "sırala: klasöre göre (önce klasör, sonra ad)");
+    }
+
+    private static void KisiselDenetimi(Rapor r)
+    {
+        var a = OrnekAgac();
+        var dosyalar = a.D.Ara(new Sorgu("", 255, klasorler: false), CancellationToken.None);
+        var yeni = Siralayici.Sirala(a.D, dosyalar, Siralama.Tarih, true, CancellationToken.None);
+        var k = Siralayici.Kisisel(a.D, yeni, 100).Select(a.D.Ad).ToArray();
+        r.Esit(string.Join("|", k), "büyük.iso|Kırp.exe|KIRP.txt|Fatura Ocak.PDF|tatil-2024.mp4",
+            "son değişenler: Windows, AppData, gizli dosya, noktalı klasör ve gelecek tarihli dosya hariç, yeniden eskiye");
+        r.Esit(Siralayici.Kisisel(a.D, yeni, 2).Length, 2, "son değişenler: sınır");
+    }
+
+    // ------------------------------------------------------------------ kayıt
+
+    private static void KayitDenetimi(Rapor r)
+    {
+        var onceki = Kayit.SeriNo;
+        var klasor = Path.Combine(Path.GetTempPath(), "relios-ara-birim-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+        Directory.CreateDirectory(klasor);
+        try
+        {
+            Kayit.SeriNo = _ => 77;
+            var a = OrnekAgac();
+            a.D.Sil(a.No["C:\\Users\\relio\\AppData"]);
+            a.D.ToplamlariHesapla();
+            var yol = Path.Combine(klasor, "dizin.bin");
+            Kayit.Kaydet(a.D, yol);
+            r.Dogru(File.Exists(yol) && new FileInfo(yol).Length > 100, "kayıt: yazıldı");
+            r.Dogru(!Directory.GetFiles(klasor).Any(f => f.EndsWith(".yeni", StringComparison.Ordinal)), "kayıt: geçici dosya kalmadı");
+            var b = Kayit.Oku(yol);
+            r.Dogru(b is not null, "kayıt: okundu");
+            if (b is null)
+            {
+                return;
+            }
+
+            string Ozet(Dizin d) => string.Join("\n", Enumerable.Range(0, d.Sayi).Where(i => !d.Silindi(i))
+                .Select(i => d.Yol(i) + "|" + d.Boyut[i] + "|" + d.Zaman[i] + "|" + d.Bayrak[i] + "|" + d.Tur[i] + "|" + d.Toplam[i])
+                .OrderBy(x => x, StringComparer.Ordinal));
+            r.Esit(b.Sayi, 20, "kayıt: silinenler yazılmadı");
+            r.Dogru(Ozet(a.D) == Ozet(b), "kayıt: okunan, yazılanla aynı (yol, boyut, zaman, bayrak, tür, toplam)");
+            r.Esit(b.Ara(new Sorgu("kirp"), CancellationToken.None).Length, 2, "kayıt: okunan dizinde arama");
+            r.Esit(b.Bul("C:\\Proje\\Relios\\Kırp.exe") >= 0, true, "kayıt: okunan dizinde bulma");
+            r.Esit(b.Canli, 20, "kayıt: okunan dizinde toplamlar hesaplandı");
+
+            // Kayıttan sonra yeni öğe eklenebilir (diziler büyür).
+            for (var i = 0; i < 5000; i++)
+            {
+                b.Ekle(b.Bul("C:\\Proje"), "dosya" + i.ToString(CultureInfo.InvariantCulture) + ".txt", false, i, 0, 0);
+            }
+
+            r.Esit(b.Ara(new Sorgu("dosya4999"), CancellationToken.None).Length, 1, "kayıt: okunan dizine ekleme (büyüme)");
+
+            // Disk değiştiyse (seri numarası farklı) o diskin öğeleri alınmaz.
+            Kayit.SeriNo = _ => 78;
+            var c = Kayit.Oku(yol);
+            r.Esit(c?.Sayi, 0, "kayıt: disk değişmiş (seri numarası farklı) → öğeler alınmaz");
+            Kayit.SeriNo = _ => 77;
+
+            // Bozuk kayıtlar: sonu kesik, ortası bozuk, başka dosya, boş dosya.
+            var bayt = File.ReadAllBytes(yol);
+            var kesik = Path.Combine(klasor, "kesik.bin");
+            File.WriteAllBytes(kesik, bayt.Take(bayt.Length / 2).ToArray());
+            r.Dogru(Kayit.Oku(kesik) is null, "kayıt: sonu kesik → okunmaz (program çökmez)");
+            var bozuk = Path.Combine(klasor, "bozuk.bin");
+            var kopya = (byte[])bayt.Clone();
+            for (var i = 40; i < kopya.Length - 40; i += 97)
+            {
+                kopya[i] ^= 0x5A;
+            }
+
+            File.WriteAllBytes(bozuk, kopya);
+            r.Dogru(Kayit.Oku(bozuk) is null, "kayıt: ortası bozuk → okunmaz");
+            var baska = Path.Combine(klasor, "baska.bin");
+            File.WriteAllText(baska, "bu bir dizin kaydı değil");
+            r.Dogru(Kayit.Oku(baska) is null, "kayıt: başka dosya → okunmaz");
+            var bos = Path.Combine(klasor, "bos.bin");
+            File.WriteAllBytes(bos, Array.Empty<byte>());
+            r.Dogru(Kayit.Oku(bos) is null, "kayıt: boş dosya → okunmaz");
+            r.Dogru(Kayit.Oku(Path.Combine(klasor, "yok.bin")) is null, "kayıt: olmayan dosya → okunmaz");
+
+            // Üzerine yazma (var olan kayıt değişir).
+            a.D.Ekle(a.No["C:\\Proje"], "son.txt", false, 1, 0, 0);
+            Kayit.Kaydet(a.D, yol);
+            r.Esit(Kayit.Oku(yol)?.Bul("C:\\Proje\\son.txt") >= 0, true, "kayıt: var olan kaydın üzerine yazıldı");
+        }
+        finally
+        {
+            Kayit.SeriNo = onceki;
+            try
+            {
+                Directory.Delete(klasor, true);
+            }
+            catch (IOException)
+            {
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ biçim
+
+    private static void BicimDenetimi(Rapor r)
+    {
+        r.Esit(Bicim.Boyut(0), "0 B", "boyut: 0");
+        r.Esit(Bicim.Boyut(999), "999 B", "boyut: bayt");
+        r.Esit(Bicim.Boyut(1536), "2 KB", "boyut: KB");
+        r.Esit(Bicim.Boyut(1048575), "1,0 MB", "boyut: 1.024 KB yazılmaz, 1,0 MB");
+        r.Esit(Bicim.Boyut(5L * 1048576 + 300000), "5,3 MB", "boyut: MB ondalıklı");
+        r.Esit(Bicim.Boyut(734L * 1048576), "734 MB", "boyut: MB");
+        r.Esit(Bicim.Boyut(1536L * 1048576), "1,5 GB", "boyut: GB");
+        r.Esit(Bicim.Boyut(1500L * 1073741824), "1,5 TB", "boyut: TB");
+        r.Esit(Bicim.Boyut(-1), "", "boyut: bilinmiyor");
+        r.Esit(Bicim.Sayi(1234567), "1.234.567", "sayı: binlik ayırıcı");
+        r.Esit(Bicim.Tarih(0), "", "tarih: yok");
+        r.Dogru(Bicim.Tarih(Agac.T0).Length == 16, "tarih: gg.aa.yyyy ss:dd");
+    }
+
+    // ------------------------------------------------------------------ eşzamanlı
+
+    /// <summary>Bir iş parçacığı dizine sürekli eklerken (diziler büyürken) aramalar hatasız ve tutarlı sonuç vermeli.</summary>
+    private static void EszamanliDenetim(Rapor r)
+    {
+        var d = new Dizin(16, 64);
+        var kok = d.Ekle(-1, "C:", true, 0, 0, 0x10);
+        var klasor = d.Ekle(kok, "klasör", true, 0, 0, 0x10);
+        const int Adet = 300_000;
+        var hata = (Exception?)null;
+        var tutarsiz = 0;
+        var aramalar = 0;
+        var yazici = Task.Run(() =>
+        {
+            for (var i = 0; i < Adet; i++)
+            {
+                d.Ekle(klasor, (i % 7 == 0 ? "aranan-" : "dosya-") + i.ToString(CultureInfo.InvariantCulture) + ".dat", false, i, 0, 0);
+                if (i % 50_000 == 0)
+                {
+                    d.Sil(d.Ekle(klasor, "silinecek-aranan", true, 0, 0, 0x10));
+                }
+            }
+        });
+        var okuyucular = Enumerable.Range(0, 3).Select(_ => Task.Run(() =>
+        {
+            try
+            {
+                while (!yazici.IsCompleted)
+                {
+                    var s = d.Ara(new Sorgu("aranan"), CancellationToken.None);
+                    Interlocked.Increment(ref aramalar);
+                    foreach (var i in s)
+                    {
+                        var ad = d.Ad(i);
+                        if (i >= d.Sayi || ad.IndexOf("aranan", StringComparison.Ordinal) < 0)
+                        {
+                            Interlocked.Increment(ref tutarsiz);
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                hata = ex;
+            }
+        })).ToArray();
+        Task.WaitAll(okuyucular.Concat(new[] { yazici }).ToArray());
+        r.Dogru(hata is null, "eşzamanlı: arama sırasında ekleme hata vermedi" + (hata is null ? "" : " (" + hata.GetType().Name + ": " + hata.Message + ")"));
+        r.Dogru(tutarsiz == 0, "eşzamanlı: sonuçlar tutarlı (" + aramalar.ToString(CultureInfo.InvariantCulture) + " arama)");
+        r.Esit(d.Ara(new Sorgu("aranan"), CancellationToken.None).Length, (Adet + 6) / 7, "eşzamanlı: sonunda bütün eklenenler bulunuyor");
+    }
+}

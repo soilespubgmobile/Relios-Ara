@@ -1,0 +1,274 @@
+using System.IO.Compression;
+using System.Runtime.InteropServices;
+
+namespace ReliosAra.Cekirdek;
+
+/// <summary>
+/// Dizinin diske kaydı (%LOCALAPPDATA%\Relios Ara\dizin.bin, sıkıştırılmış): program açılır açılmaz arama yapılabilsin diye.
+/// Yalnızca bu kullanıcı okuyabilir (kendi klasörü). Diskin seri numarası değiştiyse (başka disk) o disk kullanılmaz.
+/// Silinmiş öğeler kaydedilmez.
+/// </summary>
+internal static class Kayit
+{
+    private const string Imza = "RELIOSARA-DIZIN";
+    private const int Surum = 1;
+
+    public static string Yol => Path.Combine(Klasorler.Kok, "dizin.bin");
+
+    /// <summary>Diskin seri numarası (denetimlerde değiştirilebilir).</summary>
+    internal static Func<string, uint> SeriNo { get; set; } = DiskSeriNo;
+
+    public static void Kaydet(Dizin d, string? yol = null)
+    {
+        yol ??= Yol;
+        Directory.CreateDirectory(Path.GetDirectoryName(yol)!);
+        var gecici = yol + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".yeni";
+        try
+        {
+            using (var fs = new FileStream(gecici, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 16))
+            {
+                using (var gz = new GZipStream(fs, CompressionLevel.Fastest, leaveOpen: true))
+                using (var w = new BinaryWriter(gz, Encoding.UTF8))
+                {
+                    // Yazılırken dizin değişmesin (canlı güncelleme bekler).
+                    d.Kilitli(() => Yaz(d, w));
+                }
+
+                fs.Flush(true);
+            }
+
+            if (File.Exists(yol))
+            {
+                File.Replace(gecici, yol, null);
+            }
+            else
+            {
+                File.Move(gecici, yol);
+            }
+        }
+        finally
+        {
+            try
+            {
+                if (File.Exists(gecici))
+                {
+                    File.Delete(gecici);
+                }
+            }
+            catch (IOException)
+            {
+            }
+        }
+    }
+
+    private static void Yaz(Dizin d, BinaryWriter w)
+    {
+        var n = d.Sayi;
+        // Silinmemiş öğeler, sıraları korunarak yeni numaralarla (çocuk hep üstünden sonra kalır).
+        var yeni = new int[n];
+        var canli = 0;
+        for (var i = 0; i < n; i++)
+        {
+            if (d.Silindi(i) || (d.Ust[i] >= 0 && yeni[d.Ust[i]] < 0))
+            {
+                yeni[i] = -1;
+                continue;
+            }
+
+            yeni[i] = canli++;
+        }
+
+        w.Write(Imza);
+        w.Write(Surum);
+        w.Write(d.OlusturmaUtc.Ticks);
+        var kokler = d.Kokler.Where(k => yeni[k] >= 0).ToList();
+        w.Write(kokler.Count);
+        foreach (var k in kokler)
+        {
+            w.Write(d.Ad(k));
+            w.Write(SeriNo(d.Ad(k)));
+        }
+
+        w.Write(canli);
+        foreach (var i in Canlilar(n, yeni))
+        {
+            w.Write(d.Ust[i] < 0 ? -1 : yeni[d.Ust[i]]);
+        }
+
+        foreach (var i in Canlilar(n, yeni))
+        {
+            w.Write(d.Boyut[i]);
+            w.Write(d.Zaman[i]);
+            w.Write(d.Bayrak[i]);
+            w.Write(d.AdUzun[i]);
+        }
+
+        var havuz = d.Havuz;
+        var tampon = new byte[1 << 16];
+        foreach (var i in Canlilar(n, yeni))
+        {
+            var bas = d.AdBas[i];
+            var uz = d.AdUzun[i] * 2;
+            if (uz > tampon.Length)
+            {
+                tampon = new byte[uz];
+            }
+
+            Buffer.BlockCopy(havuz, bas * 2, tampon, 0, uz);
+            w.Write(tampon, 0, uz);
+        }
+
+        w.Write(Imza);
+    }
+
+    private static IEnumerable<int> Canlilar(int n, int[] yeni)
+    {
+        for (var i = 0; i < n; i++)
+        {
+            if (yeni[i] >= 0)
+            {
+                yield return i;
+            }
+        }
+    }
+
+    /// <summary>Kaydı okur; yoksa, bozuksa ya da sürümü farklıysa null.</summary>
+    public static Dizin? Oku(string? yol = null)
+    {
+        yol ??= Yol;
+        if (!File.Exists(yol))
+        {
+            return null;
+        }
+
+        try
+        {
+            using var fs = new FileStream(yol, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16);
+            using var gz = new GZipStream(fs, CompressionMode.Decompress);
+            using var r = new BinaryReader(gz, Encoding.UTF8);
+            if (r.ReadString() != Imza || r.ReadInt32() != Surum)
+            {
+                return null;
+            }
+
+            var olusturma = new DateTime(r.ReadInt64(), DateTimeKind.Utc);
+            var kokSayisi = r.ReadInt32();
+            var gecerli = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (var k = 0; k < kokSayisi; k++)
+            {
+                var disk = r.ReadString();
+                var seri = r.ReadUInt32();
+                if (seri != 0 && seri == SeriNo(disk))
+                {
+                    gecerli.Add(disk);
+                }
+            }
+
+            var n = r.ReadInt32();
+            if (n < 0 || n > 200_000_000)
+            {
+                return null;
+            }
+
+            var ust = new int[n];
+            for (var i = 0; i < n; i++)
+            {
+                ust[i] = r.ReadInt32();
+                if (ust[i] >= i || ust[i] < -1)
+                {
+                    return null; // çocuk üstünden önce olamaz
+                }
+            }
+
+            var boyut = new long[n];
+            var zaman = new long[n];
+            var bayrak = new byte[n];
+            var uz = new ushort[n];
+            for (var i = 0; i < n; i++)
+            {
+                boyut[i] = r.ReadInt64();
+                zaman[i] = r.ReadInt64();
+                bayrak[i] = r.ReadByte();
+                uz[i] = r.ReadUInt16();
+            }
+
+            long karakter = 0;
+            for (var i = 0; i < n; i++)
+            {
+                karakter += uz[i];
+            }
+
+            if (karakter > int.MaxValue / 2)
+            {
+                return null;
+            }
+
+            var d = new Dizin(n + 1024, (int)karakter + 65536) { OlusturmaUtc = olusturma };
+            var yeni = new int[n];
+            var bayt = new byte[2 * ushort.MaxValue];
+            var ad = new char[ushort.MaxValue];
+            for (var i = 0; i < n; i++)
+            {
+                var b = uz[i] * 2;
+                var okunan = 0;
+                while (okunan < b)
+                {
+                    var x = r.Read(bayt, okunan, b - okunan);
+                    if (x <= 0)
+                    {
+                        return null;
+                    }
+
+                    okunan += x;
+                }
+
+                Buffer.BlockCopy(bayt, 0, ad, 0, b);
+                var u = ust[i] < 0 ? -1 : yeni[ust[i]];
+                if (ust[i] < 0 ? !gecerli.Contains(new string(ad, 0, uz[i])) : u < 0)
+                {
+                    yeni[i] = -1; // geçersiz diskin öğesi
+                    continue;
+                }
+
+                if (u >= 0 && (bayrak[ust[i]] & Dizin.BayrakKlasor) == 0)
+                {
+                    return null; // üst bir dosya olamaz
+                }
+
+                yeni[i] = d.Ekle(u, ad, 0, uz[i], boyut[i], zaman[i], bayrak[i]);
+            }
+
+            if (r.ReadString() != Imza)
+            {
+                return null;
+            }
+
+            d.ToplamlariHesapla();
+            return d;
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or EndOfStreamException or UnauthorizedAccessException or OutOfMemoryException or ArgumentException or IndexOutOfRangeException or OverflowException)
+        {
+            Gunluk.Hata("Dizin kaydı okunamadı", ex);
+            return null;
+        }
+    }
+
+    /// <summary>Diskin seri numarası (disk değişirse eski kayıt kullanılmaz); okunamazsa 0.</summary>
+    public static uint DiskSeriNo(string disk)
+    {
+        try
+        {
+            var kok = Path.GetPathRoot(disk.TrimEnd('\\') + "\\");
+            return !string.IsNullOrEmpty(kok) && GetVolumeInformationW(kok, null, 0, out var seri, out _, out _, null, 0) ? seri : 0;
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or ArgumentException or NotSupportedException)
+        {
+            return 0;
+        }
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetVolumeInformationW(string lpRootPathName, StringBuilder? lpVolumeNameBuffer, int nVolumeNameSize, out uint lpVolumeSerialNumber,
+        out uint lpMaximumComponentLength, out uint lpFileSystemFlags, StringBuilder? lpFileSystemNameBuffer, int nFileSystemNameSize);
+}

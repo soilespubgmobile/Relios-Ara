@@ -1,0 +1,259 @@
+using System.Diagnostics;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using ReliosAra.Arayuz;
+using ReliosAra.Cekirdek;
+
+namespace ReliosAra.Kontrol;
+
+/// <summary>Gerçek pencereyle uçtan uca denetim (bütün disklerle): arama, tür, sıralama, görünümler, canlı güncelleme; ekran görüntüleri.</summary>
+internal static partial class Denetimler
+{
+    private static void PencereDenetimi(Rapor r, string ekran)
+    {
+        Directory.CreateDirectory(ekran);
+        var app = Program.Uygulama();
+        app.Startup += async (_, _) =>
+        {
+            try
+            {
+                await PencereAsync(r, ekran);
+            }
+            catch (Exception ex)
+            {
+                r.Hata("Pencere denetimi: " + ex);
+            }
+            finally
+            {
+                foreach (Window w in app.Windows)
+                {
+                    w.Close();
+                }
+
+                app.Shutdown();
+            }
+        };
+        app.Run();
+    }
+
+    private static async Task<bool> Bekle(Func<bool> kosul, int ms)
+    {
+        var saat = Stopwatch.StartNew();
+        while (!kosul())
+        {
+            if (saat.ElapsedMilliseconds > ms)
+            {
+                return false;
+            }
+
+            await Task.Delay(50);
+        }
+
+        return true;
+    }
+
+    private static void Resim(Rapor r, Window w, string klasor, string ad)
+    {
+        try
+        {
+            w.UpdateLayout();
+            Dispatcher.CurrentDispatcher.Invoke(DispatcherPriority.ApplicationIdle, new Action(() => { }));
+            var kok = (FrameworkElement)w.Content;
+            var en = kok.ActualWidth;
+            var boy = kok.ActualHeight;
+            var rtb = new RenderTargetBitmap((int)Math.Ceiling(en), (int)Math.Ceiling(boy), 96, 96, PixelFormats.Pbgra32);
+            var dv = new DrawingVisual();
+            using (var dc = dv.RenderOpen())
+            {
+                dc.DrawRectangle(new VisualBrush(kok), null, new Rect(0, 0, en, boy));
+            }
+
+            rtb.Render(dv);
+            var png = new PngBitmapEncoder();
+            png.Frames.Add(BitmapFrame.Create(rtb));
+            using (var fs = File.Create(Path.Combine(klasor, ad + ".png")))
+            {
+                png.Save(fs);
+            }
+
+            r.Dogru(en > 800 && boy > 500, "ekran görüntüsü " + ad + " " + ((int)en).ToString(CultureInfo.InvariantCulture) + "×" + ((int)boy).ToString(CultureInfo.InvariantCulture));
+        }
+        catch (Exception ex)
+        {
+            r.Hata("ekran görüntüsü " + ad + ": " + ex.Message);
+        }
+    }
+
+    /// <summary>Arama kutusuna yazar ve sonuçları bekler.</summary>
+    private static async Task YazAsync(AnaPencere w, string metin)
+    {
+        w.AramaKutusu.Text = metin;
+        w.Ara();
+        await w.SonArama;
+        await Task.Delay(120);
+    }
+
+    private static string[] Adlar(AnaPencere w) => Enumerable.Range(0, w.Sonuclar.Count).Select(i => w.Sonuclar.Satir(i).Ad).ToArray();
+
+    private static async Task PencereAsync(Rapor r, string ekran)
+    {
+        // Deneme dosyaları kullanıcı klasöründe (son değişenlerde görünsün diye Windows ve program klasörlerinin dışında).
+        var belgeler = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        var ek = Guid.NewGuid().ToString("N").Substring(0, 8);
+        var klasor = Path.Combine(belgeler, "Relios Ara Deneme " + ek);
+        Directory.CreateDirectory(klasor);
+        var simdi = DateTime.UtcNow;
+        void Dosya(string ad, long boyut, int dakikaOnce)
+        {
+            var yol = Path.Combine(klasor, ad);
+            Directory.CreateDirectory(Path.GetDirectoryName(yol)!);
+            using (var fs = new FileStream(yol, FileMode.CreateNew))
+            {
+                fs.SetLength(boyut);
+            }
+
+            File.SetLastWriteTimeUtc(yol, simdi.AddMinutes(-dakikaOnce));
+        }
+
+        Dosya("radeneme Tatil 2024.mp4", 1_600_000_000, 30);
+        Dosya("radeneme Fatura Ocak.pdf", 3_100, 5);
+        Dosya("radeneme Rapor Şubat.docx", 48_000, 12);
+        Dosya("radeneme ses kaydı.wav", 12_500_000, 20);
+        Dosya("radeneme fotoğraf.jpg", 2_400_000, 25);
+        Dosya("radeneme arşiv.zip", 90_000_000, 40);
+        Dosya("radeneme Proje\\Relios\\radeneme kırp aracı.exe", 650_000, 50);
+        Directory.SetLastWriteTimeUtc(Path.Combine(klasor, "radeneme Proje", "Relios"), simdi.AddMinutes(-60));
+        Directory.SetLastWriteTimeUtc(Path.Combine(klasor, "radeneme Proje"), simdi.AddMinutes(-60));
+        var dosyaSayisi = 7;
+
+        var m = new Merkez();
+        var w = new AnaPencere(m)
+        {
+            WindowStartupLocation = WindowStartupLocation.Manual,
+            Left = 0,
+            Top = 0,
+            ShowActivated = false,
+        };
+        w.Show();
+        _ = m.Baslat(kayittanYukle: false, kaydet: false);
+        await Task.Delay(1500);
+        r.Dogru(w.BosMetni.Contains("ilk kez taranıyor") || m.Hazir, "ilk açılış: tarama sürerken bilgi yazısı (" + w.BosMetni.Replace("\n", " ") + ")");
+        Resim(r, w, ekran, "01-ilk-tarama");
+        await YazAsync(w, "radeneme");
+        r.Dogru(await Bekle(() => m.Hazir && !m.Taraniyor, 15 * 60000), "bütün diskler tarandı (" + Bicim.Sayi(m.Dizin.Sayi) + " öğe)");
+        await Task.Delay(800);
+
+        await YazAsync(w, "");
+        r.Dogru(w.BosMetni.StartsWith("Aramak için yazmaya başla", StringComparison.Ordinal), "boş arama: yönlendirme yazısı");
+        r.Dogru(w.DizinMetni.EndsWith("güncel", StringComparison.Ordinal), "durum: " + w.DizinMetni);
+        Resim(r, w, ekran, "02-bos");
+
+        // Arama.
+        await YazAsync(w, "radeneme");
+        r.Esit(w.Sonuclar.Count, dosyaSayisi + 1, "arama: deneme dosyaları ve klasörü (" + string.Join(", ", Adlar(w)) + ")");
+        r.Dogru(w.SonucMetni.StartsWith(Bicim.Sayi(dosyaSayisi + 1) + " sonuç", StringComparison.Ordinal), "arama: sonuç sayısı yazıyor (" + w.SonucMetni + ")");
+        r.Esit(Adlar(w).FirstOrDefault(), "radeneme arşiv.zip", "arama: ada göre sıralı (ilk)");
+        Resim(r, w, ekran, "03-arama");
+        await YazAsync(w, "RADENEME .PDF");
+        r.Esit(string.Join("|", Adlar(w)), "radeneme Fatura Ocak.pdf", "arama: büyük harf ve uzantı");
+        await YazAsync(w, "radeneme subat");
+        r.Esit(string.Join("|", Adlar(w)), "radeneme Rapor Şubat.docx", "arama: Türkçe harfsiz yazınca bulunuyor");
+        await YazAsync(w, "deneme " + ek + "\\ .exe");
+        r.Esit(string.Join("|", Adlar(w)), "radeneme kırp aracı.exe", "arama: klasör ipucu");
+        await YazAsync(w, "radeneme");
+        w.TurSec(Turler.Video);
+        await w.SonArama;
+        r.Esit(string.Join("|", Adlar(w)), "radeneme Tatil 2024.mp4", "tür: video");
+        w.TurSec(Turler.Ses);
+        await w.SonArama;
+        r.Esit(string.Join("|", Adlar(w)), "radeneme ses kaydı.wav", "tür: ses");
+        w.TurSec(Turler.Klasor);
+        await w.SonArama;
+        r.Esit(string.Join("|", Adlar(w)), "radeneme Proje", "tür: klasör");
+        w.TurSec(255);
+        await w.SonArama;
+
+        // Sıralama.
+        w.SiralamaSec(Siralama.Boyut);
+        await w.SonArama;
+        r.Esit(Adlar(w).FirstOrDefault(), "radeneme Tatil 2024.mp4", "sırala: boyuta göre (büyükten)");
+        w.SiralamaSec(Siralama.Boyut);
+        await w.SonArama;
+        r.Esit(Adlar(w).LastOrDefault(), "radeneme Tatil 2024.mp4", "sırala: boyuta göre ters (küçükten)");
+        w.SiralamaSec(Siralama.Tarih);
+        await w.SonArama;
+        r.Esit(Adlar(w).FirstOrDefault(), "radeneme Fatura Ocak.pdf", "sırala: tarihe göre (yeniden)");
+        w.SiralamaSec(Siralama.Boyut);
+        await w.SonArama;
+        await Task.Delay(150);
+        w.Liste.SelectedIndex = 0;
+        await Task.Delay(200);
+        r.Dogru(w.Liste.SelectedItem is SonucSatiri { Ad: "radeneme Tatil 2024.mp4" }, "seçim: satır seçildi, işlemler görünüyor");
+        Resim(r, w, ekran, "04-secili");
+        w.SiralamaSec(Siralama.Ad);
+        await w.SonArama;
+
+        // Son değişenler.
+        w.GorunumDugmesi(Gorunum.SonDegisenler);
+        await w.SonArama;
+        await YazAsync(w, "");
+        r.Dogru(w.Sonuclar.Count > 0 && w.Sonuclar.Count <= AnaPencere.SinirliListe, "son değişenler: " + w.SonucMetni);
+        Resim(r, w, ekran, "05-son-degisenler");
+        await YazAsync(w, "radeneme");
+        r.Esit(string.Join("|", Adlar(w)), "radeneme Fatura Ocak.pdf|radeneme Rapor Şubat.docx|radeneme ses kaydı.wav|radeneme fotoğraf.jpg|radeneme Tatil 2024.mp4|radeneme arşiv.zip|radeneme kırp aracı.exe",
+            "son değişenler: süzülünce yeniden eskiye");
+
+        // Yer kaplayanlar.
+        w.GorunumDugmesi(Gorunum.YerKaplayanlar);
+        await w.SonArama;
+        r.Esit(Adlar(w).FirstOrDefault(), "radeneme Tatil 2024.mp4", "yer kaplayanlar: en büyük deneme dosyası");
+        await YazAsync(w, "");
+        r.Dogru(w.Sonuclar.Count > 0, "yer kaplayanlar: " + w.SonucMetni);
+        Resim(r, w, ekran, "06-yer-kaplayanlar");
+        w.BoyutTuruSec(true);
+        await w.SonArama;
+        r.Dogru(w.Sonuclar.Count > 0 && !w.Sonuclar.Satir(0).Ad.EndsWith("\\", StringComparison.Ordinal), "yer kaplayanlar (klasörler): diskin kendisi listelenmez");
+        Resim(r, w, ekran, "07-yer-kaplayanlar-klasorler");
+        await YazAsync(w, "Relios Ara Deneme " + ek);
+        var toplam = 1_600_000_000L + 3_100 + 48_000 + 12_500_000 + 2_400_000 + 90_000_000 + 650_000;
+        r.Esit(w.Sonuclar.Count > 0 ? w.Sonuclar.Satir(0).Boyut : "", Bicim.Boyut(toplam), "yer kaplayanlar (klasörler): deneme klasörünün toplamı");
+        w.BoyutTuruSec(false);
+        await w.SonArama;
+
+        // Canlı güncelleme: açıkken yeni dosya sonuçlara kendiliğinden gelir.
+        w.GorunumDugmesi(Gorunum.Ara);
+        await w.SonArama;
+        await YazAsync(w, "radeneme canlı");
+        r.Esit(w.Sonuclar.Count, 0, "canlı: başta yok");
+        r.Esit(w.BosMetni, "Sonuç yok.", "sonuç yok yazısı");
+        Resim(r, w, ekran, "08-sonuc-yok");
+        File.WriteAllText(Path.Combine(klasor, "radeneme canlı dosya.txt"), "canlı");
+        r.Dogru(await Bekle(() => w.Sonuclar.Count == 1, 15000), "canlı: yeni dosya sonuçlara kendiliğinden geldi");
+        File.Delete(Path.Combine(klasor, "radeneme canlı dosya.txt"));
+        r.Dogru(await Bekle(() => w.Sonuclar.Count == 0, 15000), "canlı: silinen dosya sonuçlardan çıktı");
+
+        // Kayıtlı dizinle açılış: diskler taranmadan hemen aranabilir.
+        var ks = Stopwatch.StartNew();
+        Kayit.Kaydet(m.Dizin);
+        r.Yaz("Kayıt: " + Bicim.Boyut(new FileInfo(Kayit.Yol).Length) + ", " + ks.ElapsedMilliseconds.ToString(CultureInfo.InvariantCulture) + " ms");
+        w.Close();
+        m.Dispose();
+        var m2 = new Merkez();
+        var acilis = Stopwatch.StartNew();
+        _ = m2.Baslat(kayittanYukle: true, kaydet: false);
+        r.Dogru(await Bekle(() => m2.Hazir, 60000), "kayıtlı dizin: " + acilis.ElapsedMilliseconds.ToString(CultureInfo.InvariantCulture) + " ms'de aranabilir (" + Bicim.Sayi(m2.Dizin.Sayi) + " öğe)");
+        r.Esit(m2.Dizin.Ara(new Sorgu("radeneme"), CancellationToken.None).Length, dosyaSayisi + 1, "kayıtlı dizin: aramada deneme dosyaları");
+        r.Dogru(await Bekle(() => !m2.Taraniyor, 15 * 60000), "kayıtlı dizin: arkadaki tarama da bitti");
+        m2.Dispose();
+
+        try
+        {
+            Directory.Delete(klasor, true);
+        }
+        catch (IOException)
+        {
+        }
+    }
+}

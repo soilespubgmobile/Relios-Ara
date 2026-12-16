@@ -1,0 +1,874 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+using ReliosAra.Cekirdek;
+
+namespace ReliosAra.Arayuz;
+
+/// <summary>Görünüm: arama, son değişenler, yer kaplayanlar.</summary>
+internal enum Gorunum
+{
+    Ara,
+    SonDegisenler,
+    YerKaplayanlar,
+}
+
+/// <summary>
+/// Ana pencere: üstte arama kutusu, altında görünüm ve tür seçimi, ortada sonuçlar, altta seçili öğenin işlemleri ve dizinin durumu.
+/// </summary>
+internal sealed class AnaPencere : Window
+{
+    /// <summary>Son değişenler ve yer kaplayanlarda gösterilen en çok öğe.</summary>
+    internal const int SinirliListe = 1000;
+
+    private static readonly CultureInfo Tr = CultureInfo.GetCultureInfo("tr-TR");
+    private readonly Merkez _merkez;
+    private readonly TextBox _kutu;
+    private readonly TextBlock _ipucu;
+    private readonly Button _temizle;
+    private readonly ListBox _liste;
+    private readonly SonucListesi _sonuclar = new();
+    private readonly TextBlock _bosYazi;
+    private readonly Border _bosKutu;
+    private readonly TextBlock _sonucYazi;
+    private readonly TextBlock _dizinYazi;
+    private readonly FrameworkElement _donen;
+    private readonly TextBlock _secimYazi;
+    private readonly StackPanel _islemler;
+    private readonly StackPanel _turler;
+    private readonly RadioButton _turKlasor;
+    private readonly RadioButton _turTumu;
+    private readonly StackPanel _boyutTurleri;
+    private readonly Dictionary<Siralama, TextBlock> _basliklar = new();
+    private readonly RadioButton[] _gorunumDugmeleri = new RadioButton[3];
+    private readonly Dictionary<byte, RadioButton> _turDugmeleri = new();
+    private readonly DispatcherTimer _gecikme;
+    private readonly DispatcherTimer _durumSaati;
+    private readonly DispatcherTimer _canliYenile;
+    private CancellationTokenSource? _aramaIptal;
+    private Gorunum _gorunum = Gorunum.Ara;
+    private byte _tur = 255;
+    private bool _klasorBoyutlari;
+    private Siralama _siralama = Siralama.Ad;
+    private bool _azalan;
+    private Point? _surukleBas;
+    private long _gosterilenSurum = -1;
+    private Dizin? _gosterilenDizin;
+    private TimeSpan _sonAramaSuresi;
+    private DateTime _sonCanliYenileme = DateTime.MinValue;
+
+    public AnaPencere(Merkez merkez)
+    {
+        _merkez = merkez;
+        Parca.PencereyiHazirla(this, Sabitler.Ad, boyutlanir: true);
+        Width = 1180;
+        Height = 780;
+        MinWidth = 860;
+        MinHeight = 560;
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+
+        // ---------- arama kutusu ----------
+        _kutu = new TextBox { Style = Parca.Stil("AramaKutusu") };
+        System.Windows.Automation.AutomationProperties.SetName(_kutu, "Ara");
+        _ipucu = Parca.Yazi("Dosya ya da klasör adı yaz…", 15, "Yazi4");
+        _ipucu.IsHitTestVisible = false;
+        _ipucu.Margin = new Thickness(45, 0, 44, 0);
+        var buyutec = Parca.Simge(Parca.SAra, 16, "Yazi3");
+        buyutec.HorizontalAlignment = HorizontalAlignment.Left;
+        buyutec.Margin = new Thickness(16, 0, 0, 0);
+        buyutec.IsHitTestVisible = false;
+        _temizle = new Button
+        {
+            Style = Parca.Stil("Sade"),
+            Content = Parca.Simge(Parca.SKapat, 10, "Yazi3"),
+            Width = 32,
+            Height = 32,
+            Padding = new Thickness(0),
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(0, 0, 8, 0),
+            ToolTip = "Temizle (Esc)",
+            Visibility = Visibility.Collapsed,
+            Focusable = false,
+        };
+        System.Windows.Automation.AutomationProperties.SetName(_temizle, "Temizle");
+        _temizle.Click += (_, _) =>
+        {
+            _kutu.Clear();
+            _kutu.Focus();
+        };
+        var kutuAlani = new Grid();
+        kutuAlani.Children.Add(_kutu);
+        kutuAlani.Children.Add(_ipucu);
+        kutuAlani.Children.Add(buyutec);
+        kutuAlani.Children.Add(_temizle);
+        _kutu.TextChanged += (_, _) =>
+        {
+            _ipucu.Visibility = _kutu.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+            _temizle.Visibility = _kutu.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+            _gecikme!.Stop();
+            _gecikme.Start();
+        };
+
+        // ---------- görünüm ve tür ----------
+        var gorunumler = new StackPanel { Orientation = Orientation.Horizontal };
+        foreach (var (g, ad, ipucu) in new[]
+                 {
+                     (Gorunum.Ara, "Ara", "Adında yazdıkların geçen dosya ve klasörler"),
+                     (Gorunum.SonDegisenler, "Son değişenler", "En son kaydedilen ya da değişen dosyaların (Windows'un ve programların kendi dosyaları hariç)"),
+                     (Gorunum.YerKaplayanlar, "Yer kaplayanlar", "En büyük dosyalar ya da klasörler"),
+                 })
+        {
+            var r = Secenek(ad, "gorunum", g == _gorunum, ipucu);
+            _gorunumDugmeleri[(int)g] = r;
+            var secilen = g;
+            r.Checked += (_, _) => GorunumSec(secilen);
+            gorunumler.Children.Add(r);
+        }
+
+        _turler = new StackPanel { Orientation = Orientation.Horizontal };
+        _turTumu = null!;
+        _turKlasor = null!;
+        foreach (var (t, ad) in new (byte, string)[] { (255, "Tümü"), (Turler.Klasor, "Klasör"), (Turler.Video, "Video"), (Turler.Resim, "Resim"), (Turler.Ses, "Ses"), (Turler.Belge, "Belge"), (Turler.Arsiv, "Arşiv"), (Turler.Program, "Program") })
+        {
+            var r = Secenek(ad, "tur", t == 255, null, kucuk: true);
+            var secilen = t;
+            r.Checked += (_, _) =>
+            {
+                _tur = secilen;
+                Ara();
+            };
+            _turler.Children.Add(r);
+            _turDugmeleri[t] = r;
+            if (t == 255)
+            {
+                _turTumu = r;
+            }
+            else if (t == Turler.Klasor)
+            {
+                _turKlasor = r;
+            }
+        }
+
+        _boyutTurleri = new StackPanel { Orientation = Orientation.Horizontal };
+        foreach (var (k, ad, ipucu) in new[] { (false, "Dosyalar", "En büyük dosyalar"), (true, "Klasörler", "İçindekilerin toplamına göre en büyük klasörler") })
+        {
+            var r = Secenek(ad, "boyut", !k, ipucu, kucuk: true);
+            var secilen = k;
+            r.Checked += (_, _) =>
+            {
+                _klasorBoyutlari = secilen;
+                Ara();
+            };
+            _boyutTurleri.Children.Add(r);
+        }
+
+        var turKap = Kap(_turler);
+        var boyutKap = Kap(_boyutTurleri);
+        boyutKap.Visibility = Visibility.Collapsed;
+        var sagSecim = new Grid { HorizontalAlignment = HorizontalAlignment.Right };
+        sagSecim.Children.Add(turKap);
+        sagSecim.Children.Add(boyutKap);
+        _turler.Tag = turKap;
+        _boyutTurleri.Tag = boyutKap;
+        var secimSatiri = new DockPanel { Margin = new Thickness(0, 12, 0, 12) };
+        var gorunumKap = Kap(gorunumler);
+        DockPanel.SetDock(gorunumKap, Dock.Left);
+        secimSatiri.Children.Add(gorunumKap);
+        secimSatiri.Children.Add(sagSecim);
+
+        // ---------- sonuçlar ----------
+        var baslik = new Grid { Margin = new Thickness(10, 0, 14, 0), Height = 34 };
+        foreach (var w in new[] { new GridLength(26), new GridLength(2, GridUnitType.Star), new GridLength(3, GridUnitType.Star), new GridLength(96), new GridLength(150) })
+        {
+            baslik.ColumnDefinitions.Add(new ColumnDefinition { Width = w, MinWidth = w.IsStar ? 120 : 0 });
+        }
+
+        foreach (var (s, ad, sutun, sag) in new[] { (Siralama.Ad, "Ad", 1, false), (Siralama.Klasor, "Klasör", 2, false), (Siralama.Boyut, "Boyut", 3, true), (Siralama.Tarih, "Değiştirilme", 4, true) })
+        {
+            var yazi = Parca.Yazi(ad, 12.5, "Yazi3");
+            var b = new Button
+            {
+                Style = Parca.Stil("Sade"),
+                Content = yazi,
+                Height = 28,
+                Padding = new Thickness(0),
+                HorizontalAlignment = sag ? HorizontalAlignment.Right : HorizontalAlignment.Left,
+                Focusable = false,
+                ToolTip = "Bu sütuna göre sırala (yeniden tıklayınca ters)",
+            };
+            System.Windows.Automation.AutomationProperties.SetName(b, "Sırala: " + ad);
+            var secilen = s;
+            b.Click += (_, _) => SiralamaSec(secilen);
+            Grid.SetColumn(b, sutun);
+            baslik.Children.Add(b);
+            _basliklar[s] = yazi;
+        }
+
+        _liste = new ListBox
+        {
+            Style = Parca.Stil("SonucListesi"),
+            ItemContainerStyle = Parca.Stil("SonucSatiri"),
+            ItemTemplate = (DataTemplate)Application.Current.FindResource("SonucSablonu"),
+            ItemsSource = _sonuclar,
+            SelectionMode = SelectionMode.Single,
+        };
+        System.Windows.Automation.AutomationProperties.SetName(_liste, "Sonuçlar");
+        _liste.MouseDoubleClick += (_, e) =>
+        {
+            if (e.ChangedButton == MouseButton.Left && e.OriginalSource is DependencyObject o && Ust<ListBoxItem>(o) is not null)
+            {
+                SeciliyiAc();
+            }
+        };
+        _liste.SelectionChanged += (_, _) => SecimDegisti();
+        _liste.PreviewMouseLeftButtonDown += (_, e) => _surukleBas = e.GetPosition(_liste);
+        _liste.PreviewMouseMove += SurukleBirak;
+        _liste.ContextMenu = SagTikMenusu();
+        _liste.ContextMenuOpening += (_, e) =>
+        {
+            if (Secili is null)
+            {
+                e.Handled = true;
+            }
+        };
+        _bosYazi = Parca.Yazi("", 14, "Yazi3", sar: true);
+        _bosYazi.TextAlignment = TextAlignment.Center;
+        _bosYazi.MaxWidth = 560;
+        _bosYazi.LineHeight = 22;
+        _bosKutu = new Border { Child = _bosYazi, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
+        var listeAlani = new Grid();
+        listeAlani.Children.Add(_liste);
+        listeAlani.Children.Add(_bosKutu);
+        var ince = new Border { Height = 1, Background = Parca.F("CizgiInce"), Margin = new Thickness(0, 0, 0, 2) };
+        var sonucIc = new DockPanel();
+        DockPanel.SetDock(baslik, Dock.Top);
+        DockPanel.SetDock(ince, Dock.Top);
+        sonucIc.Children.Add(baslik);
+        sonucIc.Children.Add(ince);
+        sonucIc.Children.Add(listeAlani);
+        var sonucKart = Parca.Kart(sonucIc, dolgu: new Thickness(6, 4, 6, 6));
+        sonucKart.Margin = new Thickness(0);
+
+        // ---------- alt çubuk ----------
+        _secimYazi = Parca.Yazi("", 12.5, "Yazi3");
+        var ac = Parca.Dugme("Aç", "KucukBirincil", (_, _) => SeciliyiAc(), Parca.SAc);
+        ac.ToolTip = "Varsayılan programla aç (Enter, çift tık)";
+        var klasor = Parca.Dugme("Klasörünü aç", "KucukIkincil", (_, _) => SeciliKlasor(), Parca.SKlasor);
+        klasor.ToolTip = "Gezgin'de, seçili olarak göster (Ctrl + Enter)";
+        var kopya = Parca.Dugme("Yolu kopyala", "KucukIkincil", (_, _) => YoluKopyala(), Parca.SKopya);
+        kopya.ToolTip = "Tam yolu panoya kopyala (Ctrl + C)";
+        _islemler = Parca.Yan(8, ac, klasor, kopya);
+        _islemler.Visibility = Visibility.Collapsed;
+        _islemler.Margin = new Thickness(0, 0, 14, 0);
+        _sonucYazi = Parca.Yazi("", 12.5, "Yazi2");
+        _dizinYazi = Parca.Yazi("", 12.5, "Yazi3");
+        _donen = Parca.Donen(12, "Vurgu");
+        _donen.Margin = new Thickness(0, 0, 6, 0);
+        _donen.Visibility = Visibility.Collapsed;
+        var yenile = new Button
+        {
+            Style = Parca.Stil("Sade"),
+            Content = Parca.Simge(Parca.SYenile, 12, "Yazi2"),
+            Width = 30,
+            Height = 28,
+            Padding = new Thickness(0),
+            Margin = new Thickness(6, 0, 0, 0),
+            ToolTip = "Diskleri yeniden tara (F5)",
+            Focusable = false,
+        };
+        System.Windows.Automation.AutomationProperties.SetName(yenile, "Yeniden tara");
+        yenile.Click += (_, _) => YenidenTara();
+        var durum = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        durum.Children.Add(_donen);
+        durum.Children.Add(_dizinYazi);
+        durum.Children.Add(yenile);
+        var solAlt = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        solAlt.Children.Add(_sonucYazi);
+        solAlt.Children.Add(_secimYazi);
+        var alt = new DockPanel { Margin = new Thickness(2, 10, 0, 0), LastChildFill = true, MinHeight = 40 };
+        DockPanel.SetDock(durum, Dock.Right);
+        DockPanel.SetDock(_islemler, Dock.Left);
+        alt.Children.Add(durum);
+        alt.Children.Add(_islemler);
+        alt.Children.Add(solAlt);
+
+        var kok = new Grid { Margin = new Thickness(16, 4, 16, 14) };
+        kok.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        kok.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        kok.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        kok.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        Grid.SetRow(kutuAlani, 0);
+        Grid.SetRow(secimSatiri, 1);
+        Grid.SetRow(sonucKart, 2);
+        Grid.SetRow(alt, 3);
+        kok.Children.Add(kutuAlani);
+        kok.Children.Add(secimSatiri);
+        kok.Children.Add(sonucKart);
+        kok.Children.Add(alt);
+        Content = Parca.Cerceve(this, kok, kucult: true, buyut: true);
+
+        _gecikme = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(110) };
+        _gecikme.Tick += (_, _) =>
+        {
+            _gecikme.Stop();
+            Ara();
+        };
+        _durumSaati = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+        _durumSaati.Tick += (_, _) => DurumSaati();
+        _durumSaati.Start();
+        _canliYenile = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
+        _canliYenile.Tick += (_, _) =>
+        {
+            _canliYenile.Stop();
+            CanliYenile();
+        };
+        _merkez.Degisti += () => Dispatcher.BeginInvoke(new Action(DizinDegisti));
+        PreviewKeyDown += TusaBasildi;
+        PreviewTextInput += (_, e) =>
+        {
+            // Liste odaktayken yazmaya başlanırsa yazı arama kutusuna gider.
+            if (!_kutu.IsKeyboardFocusWithin && e.Text.Length > 0 && !char.IsControl(e.Text[0]))
+            {
+                _kutu.Focus();
+                _kutu.SelectedText = "";
+                _kutu.AppendText(e.Text);
+                _kutu.CaretIndex = _kutu.Text.Length;
+                e.Handled = true;
+            }
+        };
+        StateChanged += (_, _) =>
+        {
+            if (WindowState != WindowState.Minimized && _gosterilenSurum != _merkez.Dizin.Surum)
+            {
+                CanliYenile();
+            }
+        };
+        Loaded += (_, _) =>
+        {
+            _kutu.Focus();
+            BasliklariYaz();
+            DurumuYaz();
+            Ara();
+        };
+        Closed += (_, _) =>
+        {
+            _aramaIptal?.Cancel();
+            _durumSaati.Stop();
+            _canliYenile.Stop();
+        };
+    }
+
+    // ------------------------------------------------------------------ denetimler için
+
+    internal TextBox AramaKutusu => _kutu;
+
+    internal ListBox Liste => _liste;
+
+    internal SonucListesi Sonuclar => _sonuclar;
+
+    internal string SonucMetni => _sonucYazi.Text;
+
+    internal string DizinMetni => _dizinYazi.Text;
+
+    internal string BosMetni => _bosKutu.Visibility == Visibility.Visible ? _bosYazi.Text : "";
+
+    internal Gorunum SeciliGorunum => _gorunum;
+
+    /// <summary>Son aramanın bitmesini beklemek için (denetimler).</summary>
+    internal Task SonArama { get; private set; } = Task.CompletedTask;
+
+    internal void TurSec(byte tur) => _turDugmeleri[tur].IsChecked = true;
+
+    internal void BoyutTuruSec(bool klasorler) => ((RadioButton)_boyutTurleri.Children[klasorler ? 1 : 0]).IsChecked = true;
+
+    internal void GorunumDugmesi(Gorunum g) => _gorunumDugmeleri[(int)g].IsChecked = true;
+
+    /// <summary>Program yeniden açılmak istendiğinde (zaten açıkken): arama kutusu seçili olarak öne gelir.</summary>
+    internal void AramayaOdaklan()
+    {
+        _kutu.Focus();
+        _kutu.SelectAll();
+    }
+
+    // ------------------------------------------------------------------ görünüm
+
+    private static Border Kap(StackPanel icerik) => new()
+    {
+        Background = Parca.F("Cip"),
+        CornerRadius = new CornerRadius(9),
+        Padding = new Thickness(3),
+        Child = icerik,
+        HorizontalAlignment = HorizontalAlignment.Left,
+    };
+
+    private static RadioButton Secenek(string ad, string grup, bool secili, string? ipucu, bool kucuk = false)
+    {
+        var r = new RadioButton
+        {
+            Style = Parca.Stil("Sekme"),
+            Content = new TextBlock { Text = ad, VerticalAlignment = VerticalAlignment.Center },
+            GroupName = grup,
+            IsChecked = secili,
+            Height = kucuk ? 30 : 34,
+            Padding = kucuk ? new Thickness(10, 0, 10, 0) : new Thickness(14, 0, 14, 0),
+            FontSize = kucuk ? 13 : 14,
+            Focusable = false,
+            ToolTip = ipucu,
+        };
+        System.Windows.Automation.AutomationProperties.SetName(r, ad);
+        return r;
+    }
+
+    private ContextMenu SagTikMenusu()
+    {
+        MenuItem Oge(string ad, string simge, string kisayol, Action tik)
+        {
+            var m = new MenuItem { Header = ad, Icon = Parca.Simge(simge, 13, "Yazi2"), InputGestureText = kisayol };
+            m.Click += (_, _) => tik();
+            return m;
+        }
+
+        var c = new ContextMenu();
+        c.Items.Add(Oge("Aç", Parca.SAc, "Enter", SeciliyiAc));
+        c.Items.Add(Oge("Klasörünü aç", Parca.SKlasor, "Ctrl+Enter", SeciliKlasor));
+        c.Items.Add(Oge("Yolu kopyala", Parca.SKopya, "Ctrl+C", YoluKopyala));
+        return c;
+    }
+
+    internal void GorunumSec(Gorunum g)
+    {
+        _gorunum = g;
+        ((UIElement)_turler.Tag).Visibility = g == Gorunum.YerKaplayanlar ? Visibility.Collapsed : Visibility.Visible;
+        ((UIElement)_boyutTurleri.Tag).Visibility = g == Gorunum.YerKaplayanlar ? Visibility.Visible : Visibility.Collapsed;
+        // Son değişenler yalnızca dosyaları gösterir: "Klasör" seçeneği gizlenir.
+        _turKlasor.Visibility = g == Gorunum.SonDegisenler ? Visibility.Collapsed : Visibility.Visible;
+        if (g == Gorunum.SonDegisenler && _tur == Turler.Klasor)
+        {
+            _turTumu.IsChecked = true;
+        }
+
+        (_siralama, _azalan) = g switch
+        {
+            Gorunum.SonDegisenler => (Siralama.Tarih, true),
+            Gorunum.YerKaplayanlar => (Siralama.Boyut, true),
+            _ => (Siralama.Ad, false),
+        };
+        _ipucu.Text = g switch
+        {
+            Gorunum.SonDegisenler => "Süz: ad, .uzantı ya da klasör\\  (boş: hepsi)",
+            Gorunum.YerKaplayanlar => "Süz: ad, .uzantı ya da klasör\\  (boş: hepsi)",
+            _ => "Dosya ya da klasör adı yaz…",
+        };
+        BasliklariYaz();
+        Ara();
+    }
+
+    internal void SiralamaSec(Siralama s)
+    {
+        if (_siralama == s)
+        {
+            _azalan = !_azalan;
+        }
+        else
+        {
+            _siralama = s;
+            _azalan = s is Siralama.Boyut or Siralama.Tarih;
+        }
+
+        BasliklariYaz();
+        Ara();
+    }
+
+    private void BasliklariYaz()
+    {
+        foreach (var kv in _basliklar)
+        {
+            var ad = kv.Key switch
+            {
+                Siralama.Ad => "Ad",
+                Siralama.Klasor => "Klasör",
+                Siralama.Boyut => "Boyut",
+                _ => "Değiştirilme",
+            };
+            var secili = kv.Key == _siralama;
+            kv.Value.Text = secili ? ad + (_azalan ? "  ↓" : "  ↑") : ad;
+            kv.Value.Foreground = Parca.F(secili ? "Yazi1" : "Yazi3");
+            kv.Value.FontWeight = secili ? FontWeights.SemiBold : FontWeights.Normal;
+        }
+    }
+
+    // ------------------------------------------------------------------ arama
+
+    /// <summary>Sonuçları yeniden hesaplar. Canlı yenilemede liste başa kaydırılmaz ve seçim korunur.</summary>
+    internal void Ara(bool canli = false)
+    {
+        _gecikme.Stop();
+        _aramaIptal?.Cancel();
+        var cts = new CancellationTokenSource();
+        _aramaIptal = cts;
+        var d = _merkez.Dizin;
+        var surum = d.Surum;
+        var metin = _kutu.Text.Trim();
+        var gorunum = _gorunum;
+        var tur = _tur;
+        var klasorBoyutlari = _klasorBoyutlari;
+        var siralama = _siralama;
+        var azalan = _azalan;
+        var ilkTarama = !_merkez.Hazir;
+        var seciliNo = canli && Secili is { } sec ? sec.No : -1;
+        if (gorunum == Gorunum.Ara && new Sorgu(metin, tur).Bos && tur == 255)
+        {
+            _sonuclar.Ayarla(d, Array.Empty<int>());
+            _gosterilenDizin = d;
+            _gosterilenSurum = surum;
+            _sonucYazi.Text = "";
+            BosGoster(_merkez.Yukleniyor
+                ? "Dizin açılıyor…"
+                : ilkTarama
+                    ? "Diskler ilk kez taranıyor; bu yalnızca bir kez biraz sürer.\nBu sırada da arayabilirsin: bulunanlar hemen gösterilir."
+                    : "Aramak için yazmaya başla.\nÖrnekler:   tatil 2024   ·   .pdf   ·   fatura .xlsx   ·   downloads\\ .mp4");
+            SecimDegisti();
+            SonArama = Task.CompletedTask;
+            return;
+        }
+
+        if (gorunum == Gorunum.YerKaplayanlar && klasorBoyutlari && ilkTarama)
+        {
+            _sonuclar.Ayarla(d, Array.Empty<int>());
+            _gosterilenDizin = d;
+            _gosterilenSurum = surum;
+            _sonucYazi.Text = "";
+            BosGoster("Klasör boyutları diskler tarandıktan sonra gösterilir.");
+            SecimDegisti();
+            SonArama = Task.CompletedTask;
+            return;
+        }
+
+        var saat = System.Diagnostics.Stopwatch.StartNew();
+        var gorev = Task.Run(() =>
+        {
+            if (gorunum == Gorunum.YerKaplayanlar && klasorBoyutlari)
+            {
+                _merkez.ToplamlariGuncelle();
+            }
+
+            var q = gorunum switch
+            {
+                Gorunum.SonDegisenler => new Sorgu(metin, tur == Turler.Klasor ? (byte)255 : tur, klasorler: false, dosyalar: true),
+                Gorunum.YerKaplayanlar => new Sorgu(metin, 255, klasorler: klasorBoyutlari, dosyalar: !klasorBoyutlari),
+                _ => new Sorgu(metin, tur),
+            };
+            var sonuc = d.Ara(q, cts.Token);
+            cts.Token.ThrowIfCancellationRequested();
+            if (gorunum == Gorunum.SonDegisenler)
+            {
+                // Önce en yeniler seçilir (Windows'un ve programların dosyaları hariç), sonra istenen sıraya dizilir.
+                sonuc = Siralayici.Kisisel(d, Siralayici.Sirala(d, sonuc, Siralama.Tarih, true, cts.Token), SinirliListe);
+                if (siralama != Siralama.Tarih || !azalan)
+                {
+                    sonuc = Siralayici.Sirala(d, sonuc, siralama, azalan, cts.Token);
+                }
+            }
+            else if (gorunum == Gorunum.YerKaplayanlar)
+            {
+                sonuc = Siralayici.Sirala(d, sonuc, Siralama.Boyut, true, cts.Token);
+                sonuc = (klasorBoyutlari ? sonuc.Where(i => d.Ust[i] >= 0) : sonuc).Take(SinirliListe).ToArray();
+                if (siralama != Siralama.Boyut || !azalan)
+                {
+                    sonuc = Siralayici.Sirala(d, sonuc, siralama, azalan, cts.Token);
+                }
+            }
+            else
+            {
+                sonuc = Siralayici.Sirala(d, sonuc, siralama, azalan, cts.Token);
+            }
+
+            return sonuc;
+        }, cts.Token);
+        var ui = TaskScheduler.FromCurrentSynchronizationContext();
+        SonArama = gorev.ContinueWith(t =>
+        {
+            if (cts.IsCancellationRequested || t.IsCanceled)
+            {
+                return;
+            }
+
+            if (t.IsFaulted)
+            {
+                Gunluk.Hata("Arama", t.Exception!.GetBaseException());
+                _sonucYazi.Text = "Arama yapılamadı.";
+                return;
+            }
+
+            var sonuc = t.Result;
+            _sonAramaSuresi = saat.Elapsed;
+            _sonuclar.Ayarla(d, sonuc);
+            _gosterilenDizin = d;
+            _gosterilenSurum = surum;
+            if (seciliNo >= 0)
+            {
+                var yer = Array.IndexOf(sonuc, seciliNo);
+                if (yer >= 0)
+                {
+                    _liste.SelectedIndex = yer;
+                }
+            }
+            else if (sonuc.Length > 0 && !canli)
+            {
+                _liste.ScrollIntoView(_sonuclar.Satir(0));
+            }
+
+            _sonucYazi.Text = gorunum switch
+            {
+                Gorunum.Ara => Bicim.Sayi(sonuc.Length) + " sonuç · " + saat.Elapsed.TotalSeconds.ToString("0.00", Tr) + " sn",
+                Gorunum.SonDegisenler => "En son değişen " + Bicim.Sayi(sonuc.Length) + " dosya",
+                _ => "En büyük " + Bicim.Sayi(sonuc.Length) + (klasorBoyutlari ? " klasör" : " dosya"),
+            };
+            if (sonuc.Length == 0)
+            {
+                BosGoster(_merkez.Yukleniyor ? "Dizin açılıyor…" : ilkTarama ? "Henüz bulunamadı; diskler taranıyor…" : "Sonuç yok.");
+            }
+            else
+            {
+                BosGoster(null);
+            }
+
+            SecimDegisti();
+        }, CancellationToken.None, TaskContinuationOptions.None, ui);
+    }
+
+    private void BosGoster(string? metin)
+    {
+        _bosYazi.Text = metin ?? "";
+        _bosKutu.Visibility = metin is null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    // ------------------------------------------------------------------ seçim ve işlemler
+
+    private SonucSatiri? Secili => _liste.SelectedItem as SonucSatiri;
+
+    private void SecimDegisti()
+    {
+        var s = Secili;
+        _islemler.Visibility = s is null ? Visibility.Collapsed : Visibility.Visible;
+        _secimYazi.Text = s?.Yol ?? "";
+        _secimYazi.ToolTip = s?.Yol;
+    }
+
+    private void SeciliyiAc()
+    {
+        if (Secili is { } s && Kabuk.Ac(s.Yol) is { } hata)
+        {
+            Kutu.Goster(this, "Açılamadı", hata, uyari: true);
+        }
+    }
+
+    private void SeciliKlasor()
+    {
+        if (Secili is { } s && Kabuk.KlasordeGoster(s.Yol) is { } hata)
+        {
+            Kutu.Goster(this, "Klasör açılamadı", hata, uyari: true);
+        }
+    }
+
+    private void YoluKopyala()
+    {
+        if (Secili is not { } s)
+        {
+            return;
+        }
+
+        try
+        {
+            Clipboard.SetDataObject(s.Yol, true);
+            _secimYazi.Text = "Kopyalandı: " + s.Yol;
+        }
+        catch (System.Runtime.InteropServices.ExternalException ex)
+        {
+            Gunluk.Hata("Pano", ex);
+            _secimYazi.Text = "Panoya kopyalanamadı (başka bir program panoyu kullanıyor); yeniden dene.";
+        }
+    }
+
+    private void SurukleBirak(object sender, MouseEventArgs e)
+    {
+        if (e.LeftButton != MouseButtonState.Pressed || _surukleBas is null || Secili is not { } s)
+        {
+            return;
+        }
+
+        var p = e.GetPosition(_liste);
+        if (Math.Abs(p.X - _surukleBas.Value.X) < SystemParameters.MinimumHorizontalDragDistance &&
+            Math.Abs(p.Y - _surukleBas.Value.Y) < SystemParameters.MinimumVerticalDragDistance)
+        {
+            return;
+        }
+
+        if (e.OriginalSource is not DependencyObject o || Ust<ListBoxItem>(o) is null || (!File.Exists(s.Yol) && !Directory.Exists(s.Yol)))
+        {
+            return;
+        }
+
+        _surukleBas = null;
+        var veri = new DataObject(DataFormats.FileDrop, new[] { s.Yol });
+        DragDrop.DoDragDrop(_liste, veri, DragDropEffects.Copy | DragDropEffects.Link);
+    }
+
+    private static T? Ust<T>(DependencyObject o) where T : DependencyObject
+    {
+        for (var d = o; d is not null; d = d is Visual || d is System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
+        {
+            if (d is T t)
+            {
+                return t;
+            }
+        }
+
+        return null;
+    }
+
+    private void TusaBasildi(object sender, KeyEventArgs e)
+    {
+        var ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
+        var shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+        switch (e.Key)
+        {
+            case Key.Escape:
+                if (_kutu.Text.Length > 0)
+                {
+                    _kutu.Clear();
+                }
+
+                _kutu.Focus();
+                e.Handled = true;
+                break;
+            case Key.F5:
+                YenidenTara();
+                e.Handled = true;
+                break;
+            case Key.Down when _kutu.IsKeyboardFocused && _sonuclar.Count > 0:
+            case Key.PageDown when _kutu.IsKeyboardFocused && _sonuclar.Count > 0:
+                _liste.SelectedIndex = Math.Max(0, _liste.SelectedIndex);
+                _liste.ScrollIntoView(_liste.SelectedItem);
+                _liste.UpdateLayout();
+                (_liste.ItemContainerGenerator.ContainerFromIndex(_liste.SelectedIndex) as ListBoxItem)?.Focus();
+                e.Handled = true;
+                break;
+            case Key.Enter:
+                if (_kutu.IsKeyboardFocused && Secili is null && _sonuclar.Count > 0)
+                {
+                    _liste.SelectedIndex = 0;
+                }
+
+                if (ctrl || shift)
+                {
+                    SeciliKlasor();
+                }
+                else
+                {
+                    SeciliyiAc();
+                }
+
+                e.Handled = true;
+                break;
+            case Key.C when ctrl && !_kutu.IsKeyboardFocused:
+                YoluKopyala();
+                e.Handled = true;
+                break;
+            case Key.F when ctrl:
+                AramayaOdaklan();
+                e.Handled = true;
+                break;
+        }
+    }
+
+    private void YenidenTara()
+    {
+        _ = _merkez.TaraAsync();
+        DurumuYaz();
+    }
+
+    // ------------------------------------------------------------------ dizin durumu
+
+    private void DizinDegisti()
+    {
+        DurumuYaz();
+        var d = _merkez.Dizin;
+        if (!ReferenceEquals(d, _gosterilenDizin))
+        {
+            // Yeni dizin (tarama bitti ya da kayıt yüklendi): sonuçlar yenisiyle.
+            Ara(canli: _gosterilenDizin is not null && _gosterilenDizin.Sayi > 0);
+            return;
+        }
+
+        if (d.Surum != _gosterilenSurum && !_canliYenile.IsEnabled)
+        {
+            _canliYenile.Start();
+        }
+    }
+
+    /// <summary>Canlı değişiklikler sonuçlara yansır (en sık 1,5 sn'de bir; ağır aramalarda daha seyrek; simge durumundayken hiç).</summary>
+    private void CanliYenile()
+    {
+        if (WindowState == WindowState.Minimized || _merkez.Dizin.Surum == _gosterilenSurum)
+        {
+            return;
+        }
+
+        var bekle = TimeSpan.FromTicks(Math.Max(TimeSpan.FromSeconds(1.5).Ticks, _sonAramaSuresi.Ticks * 8));
+        var gecen = DateTime.UtcNow - _sonCanliYenileme;
+        if (gecen < bekle)
+        {
+            _canliYenile.Interval = bekle - gecen;
+            _canliYenile.Start();
+            return;
+        }
+
+        _sonCanliYenileme = DateTime.UtcNow;
+        _canliYenile.Interval = TimeSpan.FromSeconds(1.5);
+        Ara(canli: true);
+    }
+
+    private void DurumSaati()
+    {
+        DurumuYaz();
+        // İlk taramada (kayıtlı dizin yokken) bulunanlar arandıkça gösterilir.
+        if (!_merkez.Hazir && _merkez.Taraniyor && _merkez.Dizin.Surum != _gosterilenSurum && (DateTime.UtcNow - _sonCanliYenileme).TotalSeconds >= 2)
+        {
+            _sonCanliYenileme = DateTime.UtcNow;
+            Ara(canli: true);
+        }
+    }
+
+    private void DurumuYaz()
+    {
+        var d = _merkez.Dizin;
+        if (_merkez.Yukleniyor)
+        {
+            _donen.Visibility = Visibility.Visible;
+            _dizinYazi.Text = "Dizin açılıyor…";
+        }
+        else if (_merkez.Taraniyor)
+        {
+            _donen.Visibility = Visibility.Visible;
+            _dizinYazi.Text = _merkez.Hazir
+                ? "Diskler yeniden taranıyor… " + Bicim.Sayi(_merkez.Taranan) + " öğe (aramalar şimdiki dizinle)"
+                : "Diskler taranıyor… " + Bicim.Sayi(_merkez.Taranan) + " öğe";
+        }
+        else
+        {
+            _donen.Visibility = Visibility.Collapsed;
+            var sayi = d.Canli > 0 ? d.Canli : d.Sayi;
+            _dizinYazi.Text = Bicim.Sayi(sayi) + " öğe · " + string.Join(" ", _merkez.Diskler) +
+                              (_merkez.GuncellemeBekliyor ? " · birazdan yeniden taranacak" : " · güncel");
+        }
+
+        _dizinYazi.ToolTip = "Bu bilgisayarın yerel disklerindeki bütün dosya ve klasör adları. Program açıkken değişiklikler kendiliğinden işlenir;" +
+                             " kapalıyken hiçbir şey çalışmaz, her açılışta diskler arkada yeniden taranır." +
+                             (_merkez.SonTaramaUtc is { } t
+                                 ? "\nSon tarama: " + t.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture) + " (" + _merkez.SonTaramaSuresi.TotalSeconds.ToString("0.0", Tr) + " sn)"
+                                 : "");
+    }
+}
