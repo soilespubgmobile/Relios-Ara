@@ -1,6 +1,9 @@
 namespace ReliosAra.Cekirdek;
 
-/// <summary>Arama sorgusu: kelimelerin hepsi adda geçmeli (sırası önemsiz); uzantı ve tür süzgeci isteğe bağlı.</summary>
+/// <summary>
+/// Arama sorgusu: kelimelerin hepsi adda geçmeli (sırası önemsiz); tırnak içi aynen ("yıllık rapor"); kelimede "*" araya her şey girebilir
+/// (parçalar sırayla), "?" tek karakter; uzantılardan biri (".jpg .png"); "\" içeren kelime klasör ipucu; tür süzgeci isteğe bağlı.
+/// </summary>
 internal sealed class Sorgu
 {
     public Sorgu(string metin, byte tur = 255, bool klasorler = true, bool dosyalar = true)
@@ -9,9 +12,9 @@ internal sealed class Sorgu
         var kelimeler = new List<char[]>();
         var uzantilar = new List<char[]>();
         var yollar = new List<string>();
-        foreach (var ham in metin.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries))
+        foreach (var (ham, tirnakli) in Parcala(metin))
         {
-            var k = Katlama.Kat(ham.Trim('"')).Replace('/', '\\');
+            var k = Katlama.Kat(ham).Replace('/', '\\');
             if (k.IndexOf('\\') >= 0)
             {
                 // Klasör ipucu ("downloads\", "projeler\relios"): öğenin tam yolunda geçmeli.
@@ -28,21 +31,38 @@ internal sealed class Sorgu
                 continue;
             }
 
-            if (k.StartsWith("*.", StringComparison.Ordinal) && k.Length > 2 && k.IndexOf('.', 2) < 0)
+            // ".pdf" ya da "*.pdf": uzantı (birden çok yazılırsa herhangi biri). "*.*" her şeye uyar: süzgeç değildir.
+            var uzanti = tirnakli ? null : k.StartsWith("*.", StringComparison.Ordinal) ? k.Substring(1) : k.StartsWith(".", StringComparison.Ordinal) ? k : null;
+            if (uzanti is not null)
             {
-                uzantilar.Add(k.Substring(1).ToCharArray());
+                var govde = uzanti.Substring(1);
+                if (govde.Trim('*').Length == 0)
+                {
+                    continue;
+                }
+
+                if (govde.IndexOf('.') < 0 && govde.IndexOf('*') < 0)
+                {
+                    uzantilar.Add(uzanti.ToCharArray());
+                    continue;
+                }
             }
-            else if (k.StartsWith(".", StringComparison.Ordinal) && k.Length > 1 && k.IndexOf('.', 1) < 0)
+
+            // Kelime: adın herhangi bir yerinde (baştaki ve sondaki "*" bu yüzden anlamsız; art arda "*" bir sayılır).
+            var w = k.Trim('*');
+            while (w.IndexOf("**", StringComparison.Ordinal) >= 0)
             {
-                uzantilar.Add(k.ToCharArray());
+                w = w.Replace("**", "*");
             }
-            else if (k.Length > 0)
+
+            if (w.Length > 0)
             {
-                kelimeler.Add(k.TrimStart('*').TrimEnd('*').ToCharArray());
+                kelimeler.Add(w.ToCharArray());
             }
         }
 
-        Kelimeler = kelimeler.Where(k => k.Length > 0).ToArray();
+        Kelimeler = kelimeler.ToArray();
+        Jokerli = Kelimeler.Select(w => Array.IndexOf(w, '*') >= 0 || Array.IndexOf(w, '?') >= 0).ToArray();
         Uzantilar = uzantilar.ToArray();
         Yollar = yollar.Where(y => y.Length > 0).Distinct(StringComparer.Ordinal).ToArray();
         Tur = tur;
@@ -53,6 +73,9 @@ internal sealed class Sorgu
     public string Metin { get; }
 
     public char[][] Kelimeler { get; }
+
+    /// <summary>Kelimede "*" ya da "?" var mı (yoksa hızlı yol).</summary>
+    public bool[] Jokerli { get; }
 
     public char[][] Uzantilar { get; }
 
@@ -67,6 +90,42 @@ internal sealed class Sorgu
     public bool Dosyalar { get; }
 
     public bool Bos => Kelimeler.Length == 0 && Uzantilar.Length == 0 && Yollar.Length == 0;
+
+    /// <summary>Sorguyu boşluklardan böler; tırnak içi (boşluklarıyla birlikte) tek parçadır. Kapanmayan tırnak sona kadar sürer.</summary>
+    private static IEnumerable<(string Parca, bool Tirnakli)> Parcala(string metin)
+    {
+        var sb = new StringBuilder();
+        var tirnakta = false;
+        var tirnakli = false;
+        foreach (var c in metin)
+        {
+            if (c is '"' or '“' or '”' or '„')
+            {
+                tirnakta = !tirnakta;
+                tirnakli = true;
+                continue;
+            }
+
+            if (!tirnakta && c is ' ' or '\t')
+            {
+                if (sb.Length > 0)
+                {
+                    yield return (sb.ToString(), tirnakli);
+                }
+
+                sb.Clear();
+                tirnakli = false;
+                continue;
+            }
+
+            sb.Append(c);
+        }
+
+        if (sb.Length > 0)
+        {
+            yield return (sb.ToString(), tirnakli);
+        }
+    }
 }
 
 /// <summary>
@@ -139,6 +198,9 @@ internal sealed class Dizin
     public int Canli { get; private set; }
 
     public DateTime OlusturmaUtc { get; set; } = DateTime.UtcNow;
+
+    /// <summary>Kayıttan okunan yarım dizinde (ilk tarama bitmeden kapatılmış) taranmayı bekleyen klasörler; tamam dizinde null.</summary>
+    internal int[]? Bekleyen { get; set; }
 
     public bool Klasor(int i) => (Bayrak[i] & BayrakKlasor) != 0;
 
@@ -658,29 +720,90 @@ internal sealed class Dizin
 
     internal static bool Uyar(char[] kat, int bas, int uz, Sorgu q)
     {
-        foreach (var u in q.Uzantilar)
+        // Uzantılardan biri (".jpg .png": ikisinden biriyle biten).
+        var uzantilar = q.Uzantilar;
+        if (uzantilar.Length > 0)
         {
-            if (uz < u.Length + 1)
+            var uydu = false;
+            foreach (var u in uzantilar)
             {
-                return false;
+                if (uz > u.Length && Esit(kat, bas + uz - u.Length, u, 0, u.Length))
+                {
+                    uydu = true;
+                    break;
+                }
             }
 
-            var s = bas + uz - u.Length;
-            for (var j = 0; j < u.Length; j++)
+            if (!uydu)
             {
-                if (kat[s + j] != u[j])
-                {
-                    return false;
-                }
+                return false;
             }
         }
 
-        foreach (var w in q.Kelimeler)
+        var kelimeler = q.Kelimeler;
+        var jokerli = q.Jokerli;
+        for (var i = 0; i < kelimeler.Length; i++)
         {
-            if (!Icerir(kat, bas, uz, w))
+            if (!(jokerli[i] ? JokerliIcerir(kat, bas, uz, kelimeler[i]) : Icerir(kat, bas, uz, kelimeler[i])))
             {
                 return false;
             }
+        }
+
+        return true;
+    }
+
+    /// <summary>Adın <paramref name="yer"/>'den başlayan kısmı desenin parçasıyla aynı mı ("?" her karaktere uyar).</summary>
+    private static bool Esit(char[] kat, int yer, char[] desen, int pBas, int pUz)
+    {
+        for (var j = 0; j < pUz; j++)
+        {
+            var c = desen[pBas + j];
+            if (c != '?' && kat[yer + j] != c)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>"*" ile ayrılan parçalar adda sırayla geçiyor mu ("?" tek karakter; adlarda bu iki karakter olamaz).</summary>
+    private static bool JokerliIcerir(char[] kat, int bas, int uz, char[] w)
+    {
+        var son = bas + uz;
+        var yer = bas;
+        var p = 0;
+        while (p < w.Length)
+        {
+            var e = Array.IndexOf(w, '*', p);
+            if (e < 0)
+            {
+                e = w.Length;
+            }
+
+            var pu = e - p;
+            if (pu > 0)
+            {
+                var bulunan = -1;
+                for (var i = yer; i <= son - pu; i++)
+                {
+                    if (Esit(kat, i, w, p, pu))
+                    {
+                        bulunan = i;
+                        break;
+                    }
+                }
+
+                if (bulunan < 0)
+                {
+                    return false;
+                }
+
+                yer = bulunan + pu;
+            }
+
+            p = e + 1;
         }
 
         return true;

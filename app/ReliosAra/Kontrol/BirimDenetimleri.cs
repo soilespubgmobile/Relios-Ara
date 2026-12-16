@@ -59,6 +59,15 @@ internal static class BirimDenetimleri
         r.Esit(Tur("a.mp4.part"), Turler.Diger, "tür: yalnızca son uzantı sayılır");
         r.Esit(Tur("a.ö"), Turler.Diger, "tür: harf dışı uzantı");
         r.Esit(Turler.Ad(Turler.Arsiv), "Arşiv", "tür adı");
+
+        // Bulut eşitleme yer tutucuları (OneDrive) bağlantı değildir: içine girilir. Junction ve sembolik bağlantı bağlantıdır.
+        r.Dogru(Tarayici.BulutYerTutucu(0x9000001A) && Tarayici.BulutYerTutucu(0x9000601A) && Tarayici.BulutYerTutucu(0x9000F01A), "tarama: bulut yer tutucusu etiketleri");
+        r.Dogru(!Tarayici.BulutYerTutucu(0xA0000003) && !Tarayici.BulutYerTutucu(0xA000000C) && !Tarayici.BulutYerTutucu(0x9000001C), "tarama: junction, sembolik bağlantı, ProjFS bulut değil");
+        r.Dogru(!new Oge("OneDrive", Tarayici.Ozellik(0x410, 0x9000601A), 0, 0).Baglanti && new Oge("OneDrive", Tarayici.Ozellik(0x410, 0x9000601A), 0, 0).Klasor,
+            "tarama: OneDrive klasörü olağan klasör");
+        r.Dogru(new Oge("bağ", Tarayici.Ozellik(0x410, 0xA0000003), 0, 0).Baglanti && new Oge("bağ", Tarayici.Ozellik(0x410, 0xA000000C), 0, 0).Baglanti,
+            "tarama: junction ve sembolik bağlantı bağlantı sayılır");
+        r.Esit(Tarayici.Ozellik(0x20, 0x9000601A), 0x20u, "tarama: yeniden ayrıştırma noktası olmayanın özelliği değişmez");
     }
 
     // ------------------------------------------------------------------ sorgu
@@ -83,6 +92,37 @@ internal static class BirimDenetimleri
         r.Esit(Yaz(q.Kelimeler) + "/" + q.Uzantilar.Length, ".tar.gz/0", "sorgu: iki noktalı ifade kelime olarak aranır");
         r.Dogru(new Sorgu("  ").Bos && new Sorgu("*").Bos && new Sorgu("\\").Bos, "sorgu: boş, yalnızca * ya da \\");
         r.Dogru(!new Sorgu("a").Bos, "sorgu: tek harf boş değil");
+
+        // Birden çok uzantı, "*.*", tırnak (boşluklu ifade, klasör), joker.
+        q = new Sorgu(".JPG *.png");
+        r.Esit(Yaz(q.Uzantilar) + "/" + q.Kelimeler.Length, ".jpg|.png/0", "sorgu: iki uzantı");
+        r.Dogru(new Sorgu("*.*").Bos && new Sorgu(".*").Bos, "sorgu: *.* her şeye uyar (süzgeç değil)");
+        q = new Sorgu("fatura *.*");
+        r.Esit(Yaz(q.Kelimeler) + "/" + q.Uzantilar.Length, "fatura/0", "sorgu: kelime ve *.*");
+        q = new Sorgu("\"Yıllık  Rapor\" 2024");
+        r.Esit(Yaz(q.Kelimeler), "yillik  rapor|2024", "sorgu: tırnak içi boşluklarıyla tek ifade");
+        q = new Sorgu("\"C:\\Program Files\\\" .exe");
+        r.Esit(string.Join("|", q.Yollar) + "/" + Yaz(q.Uzantilar), "c:\\program files\\/.exe", "sorgu: tırnak içinde boşluklu klasör");
+        q = new Sorgu("rapor**2024 a?c *son*");
+        r.Esit(Yaz(q.Kelimeler) + "/" + string.Join(",", q.Jokerli), "rapor*2024|a?c|son/True,True,False", "sorgu: joker (art arda * bir sayılır)");
+        q = new Sorgu("\".pdf\" *.doc*");
+        r.Esit(Yaz(q.Kelimeler) + "/" + q.Uzantilar.Length, ".pdf|.doc/0", "sorgu: tırnaklı uzantı ve * içeren uzantı kelime olarak");
+        q = new Sorgu("\"kapanmayan tırnak");
+        r.Esit(Yaz(q.Kelimeler), "kapanmayan tirnak", "sorgu: kapanmayan tırnak sona kadar");
+
+        bool U(string ad, string sorgu)
+        {
+            var kat = Katlama.Kat(ad).ToCharArray();
+            return Dizin.Uyar(kat, 0, kat.Length, new Sorgu(sorgu));
+        }
+
+        r.Dogru(U("tatil.JPG", ".jpg .png") && U("logo.png", "*.jpg *.png") && !U("a.gif", ".jpg .png"), "arama: uzantılardan biri");
+        r.Dogru(U("Fatura Ocak.pdf", "fatura *.*") && U("x.pdf", "*.pdf *.*"), "arama: *.* süzgeç değil");
+        r.Dogru(U("Yıllık Rapor 2024.pdf", "\"yıllık rapor\"") && !U("Rapor yıllık.pdf", "\"yıllık rapor\"") && U("Rapor yıllık.pdf", "yıllık rapor"),
+            "arama: tırnak içi aynen ve sırayla, tırnaksız kelimeler sırasız");
+        r.Dogru(U("rapor_son_2024.xlsx", "rapor*2024") && !U("2024 rapor.xlsx", "rapor*2024") && U("RAPOR2024", "rapor*2024"), "arama: * araya her şey (boş da)");
+        r.Dogru(U("abc.txt", "a?c") && !U("ac.txt", "a?c") && U("belge.docx", ".do?x") && !U("belge.doc", ".do?x"), "arama: ? tek karakter (uzantıda da)");
+        r.Dogru(U("ab-cd-ef", "a*c*e") && !U("ab-ef-cd", "a*c*e") && U("xyz", "?") && !U("ab", "a*b*c"), "arama: birden çok * sırayla");
     }
 
     // ------------------------------------------------------------------ dizin
@@ -350,6 +390,25 @@ internal static class BirimDenetimleri
             a.D.Ekle(a.No["C:\\Proje"], "son.txt", false, 1, 0, 0);
             Kayit.Kaydet(a.D, yol);
             r.Esit(Kayit.Oku(yol)?.Bul("C:\\Proje\\son.txt") >= 0, true, "kayıt: var olan kaydın üzerine yazıldı");
+
+            // Yarım kalan ilk tarama (sürüm 2): taranmayı bekleyen klasörler yeni numaralarıyla gelir; silinmiş klasör beklenmez.
+            var yarimYol = Path.Combine(klasor, "yarim.bin");
+            Kayit.Kaydet(a.D, yarimYol, new[] { a.No["C:\\Proje"], a.No["C:\\Proje\\Relios"], a.No["C:\\Users\\relio\\AppData"] });
+            var y = Kayit.Oku(yarimYol);
+            var yb = y?.Bekleyen ?? Array.Empty<int>();
+            r.Esit(string.Join("|", yb.Select(i => y!.Yol(i)).OrderBy(x => x, StringComparer.Ordinal)), "C:\\Proje|C:\\Proje\\Relios",
+                "kayıt: yarım dizin, bekleyen klasörler (silinmiş olan atlandı)");
+            r.Dogru(y is not null && y.Bul("C:\\Proje\\son.txt") >= 0, "kayıt: yarım dizinin öğeleri okundu");
+            r.Dogru(Kayit.Oku(yol)?.Bekleyen is null, "kayıt: tamam dizinde bekleyen yok");
+            var bosBekleyen = Path.Combine(klasor, "yarim0.bin");
+            Kayit.Kaydet(a.D, bosBekleyen, Array.Empty<int>());
+            r.Dogru(Kayit.Oku(bosBekleyen)?.Bekleyen is { Length: 0 }, "kayıt: bekleyeni kalmamış yarım dizin de yarım okunur");
+
+            // Önceki sürümün (1) kaydı da okunur (kullanıcının kaydı yeni sürümde çöpe gitmesin).
+            var s1 = Path.Combine(klasor, "s1.bin");
+            Kayit.Kaydet(a.D, s1, null, 1);
+            var e = Kayit.Oku(s1);
+            r.Dogru(e is not null && e.Bekleyen is null && e.Bul("C:\\Proje\\son.txt") >= 0 && e.Canli == Kayit.Oku(yol)?.Canli, "kayıt: sürüm 1 okunur");
         }
         finally
         {

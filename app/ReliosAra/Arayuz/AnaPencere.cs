@@ -569,7 +569,8 @@ internal sealed class AnaPencere : Window
                 ? "Dizin açılıyor…"
                 : ilkTarama
                     ? "Diskler ilk kez taranıyor; bu yalnızca bir kez biraz sürer.\nBu sırada da arayabilirsin: bulunanlar hemen gösterilir."
-                    : "Aramak için yazmaya başla.\nÖrnekler:   tatil 2024   ·   .pdf   ·   fatura .xlsx   ·   downloads\\ .mp4");
+                    : "Aramak için yazmaya başla.\nÖrnekler:   tatil 2024   ·   .pdf   ·   fatura .xlsx   ·   downloads\\ .mp4" +
+                      "\n\"yıllık rapor\" (aynen)   ·   rapor*2024   ·   .jpg .png (biri)");
             SecimDegisti();
             SonArama = Task.CompletedTask;
             return;

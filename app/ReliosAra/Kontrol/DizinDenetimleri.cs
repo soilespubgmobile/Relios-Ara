@@ -32,7 +32,74 @@ internal static class DizinDenetimleri
             Sil(kok);
         }
 
+        YarimTarama(r);
         TamDisk(r);
+    }
+
+    // ------------------------------------------------------------------ yarım kalan ilk tarama
+
+    /// <summary>
+    /// İlk tarama bitmeden kapatılınca kaldığı yer kaydedilir; sonraki açılışta kaydedilenler hemen aranır, tarama oradan sürer, sonra
+    /// diskler bir kez denetlenir (kapalıyken olan değişiklikler için). Sonunda dizin diskle aynı olmalı: eksik ve kopya öğe yok.
+    /// </summary>
+    private static void YarimTarama(Rapor r)
+    {
+        var kok = UzunAd(Path.Combine(Path.GetTempPath(), "relios-ara-yarim-" + Guid.NewGuid().ToString("N").Substring(0, 8)));
+        var kayit = Path.Combine(Klasorler.Kok, "yarim-denetim.bin");
+        Directory.CreateDirectory(kok);
+        kok = UzunAd(kok);
+        try
+        {
+            for (var i = 0; i < 300; i++)
+            {
+                var k = Path.Combine(kok, "klasör " + i.ToString("000", CultureInfo.InvariantCulture));
+                Directory.CreateDirectory(Path.Combine(k, "alt"));
+                File.WriteAllText(Path.Combine(k, "a.txt"), "a");
+                File.WriteAllText(Path.Combine(k, "b.txt"), "b");
+                File.WriteAllText(Path.Combine(k, "alt", "c.txt"), "c");
+            }
+
+            // Tarama yavaşlatılır (her klasörden önce kısa bekleme): yarıda kapatılabilsin.
+            Tarayici.KlasorBasina = () => Thread.Sleep(3);
+            var m1 = new Merkez(new[] { kok }) { KayitYolu = kayit };
+            _ = m1.Baslat(kayittanYukle: false, kaydet: true);
+            r.Dogru(Bekle(() => m1.Dizin.Sayi >= 600, 60000) && !m1.Hazir, "yarım: ilk tarama sürerken (" + m1.Dizin.Sayi.ToString(CultureInfo.InvariantCulture) + " öğe) kapatılıyor");
+            m1.Dispose();
+            m1.KaydetGerekirse();
+            Tarayici.KlasorBasina = null;
+            var okunan = Kayit.Oku(kayit);
+            r.Dogru(!m1.Hazir && okunan?.Bekleyen is { Length: > 0 },
+                "yarım: kaldığı yer kaydedildi (" + (okunan?.Sayi ?? 0).ToString(CultureInfo.InvariantCulture) + " öğe, " +
+                (okunan?.Bekleyen?.Length ?? 0).ToString(CultureInfo.InvariantCulture) + " klasör bekliyor)");
+
+            // Program kapalıyken, önceden taranmış yerde değişiklik: sürdürülen taramadan sonraki denetimde bulunmalı.
+            File.WriteAllText(Path.Combine(kok, "kapalıyken eklendi.txt"), "k");
+
+            var m2 = new Merkez(new[] { kok }) { KayitYolu = kayit };
+            _ = m2.Baslat(kayittanYukle: true, kaydet: true);
+            r.Dogru(Bekle(() => !m2.Yukleniyor && m2.Dizin.Sayi >= (okunan?.Sayi ?? int.MaxValue), 10000), "yarım: kaydedilenler açılışta hemen aranabilir");
+            r.Dogru(Bekle(() => m2.Surduruldu, 10000), "yarım: ilk tarama kaldığı yerden sürdü");
+            r.Dogru(Bekle(() => m2.BitenTarama >= 2 && !m2.Taraniyor, 60000), "yarım: tarama bitti, ardından diskler bir kez denetlendi");
+            var beklenen = Bagimsiz(kok);
+            Karsilastir(r, "yarım: sürdürülen taramadan sonra", beklenen, Dizindeki(m2.Dizin, kok));
+            r.Esit(m2.Dizin.Canli, beklenen.Count + 1, "yarım: kopya öğe yok (diskteki öğeler + kök)");
+            r.Dogru(m2.Dizin.Bul(Path.Combine(kok, "kapalıyken eklendi.txt")) >= 0, "yarım: kapalıyken eklenen dosya denetimde bulundu");
+            r.Dogru(Kayit.Oku(kayit) is { Bekleyen: null }, "yarım: tarama bitince kayıt tamam");
+            m2.Dispose();
+        }
+        finally
+        {
+            Tarayici.KlasorBasina = null;
+            try
+            {
+                File.Delete(kayit);
+            }
+            catch (IOException)
+            {
+            }
+
+            Sil(kok);
+        }
     }
 
     // ------------------------------------------------------------------ denetim ağacı

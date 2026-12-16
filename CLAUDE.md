@@ -12,7 +12,36 @@ Kullanıcıyla her zaman Türkçe konuş. Kısa ve doğrudan ol. Depo herkese a�
 - GitHub koşusunu canlı izleme; ~30 dk sonra bak.
 - Arka planda sürekli çalışan bir şey olmayacak: program kapanınca hiçbir şey çalışmaz (hizmet, görev, başlangıç kaydı yok).
 
-## DEVİR (16 Aralık 2026, 21:20): önce Relios-k-rp'nin CLAUDE.md'sindeki DEVİR (21:20) bölümünü oku
+## DEVİR (16 Aralık 2026, 22:05): önce Relios-k-rp'nin CLAUDE.md'sindeki DEVİR bölümünü oku
+21:22 kullanıcı: "Ara için hata var mı, eklenecek ya da mantıklı önerin var mı". İnceleme: 4 hata, 4 öneri (a joker / tırnak, b yarım
+kalan ilk tarama, c USB ve sonradan takılan diskler, d kısayol tuşuyla açma). 21:34: **"a b yap"**. 1-4 hatalar da bu commit'te (düzeltme;
+ayrıca onaylanmadı). **c ve d istenmedi: yapma.** Ara'nın yayını henüz sorulmadı.
+
+**Bu commit: yerelde tip denetimi ve Linux'ta 154 / 154 (birim + yarım tarama senaryosu: `dotnet build yerel/harness -c Release`, sonra
+`dotnet yerel/harness/bin/Release/net10.0/harness.dll <rapor>`). GitHub sonucu GÖRÜLMEDİ.**
+1. **Arama sözdizimi (a, 1. hata):** birden çok uzantıdan biri (`.jpg .png`; eskiden "ve" ile aranıyor, hep boş çıkıyordu); `*.*` süzgeç
+   değil (eskiden hiç sonuç yoktu); tırnak içi aynen ve sırayla (`"yıllık rapor"`; tırnakta boşluklu klasör ipucu da olur); kelimede `*`
+   araya her şey (parçalar sırayla: `rapor*2024`), `?` tek karakter (uzantıda da). `Sorgu.Parcala`, `Sorgu.Jokerli`, `Dizin.Uyar` /
+   `Esit` / `JokerliIcerir` (jokersiz kelimede eski hızlı yol). Boş arama yazısına ikinci örnek satırı; README.
+2. **Yarım kalan ilk tarama (b):** ilk tarama bitmeden kapatılınca (`Dispose` taramanın durmasını 5 sn'ye kadar bekler) dizin ve her diskin
+   taranmayı bekleyen klasörleri kaydedilir (`Merkez.YarimKaydet`; kayıt sürüm 2: yarım bayrağı + bekleyen öğe numaraları; sürüm 1 de okunur).
+   Sonraki açılışta kaydedilenler hemen aranır (`Hazir` false kalır: pencere ilk tarama yazılarını gösterir), tarama kaldığı yerden sürer
+   (`Tarayici.KlasoruTara(d, yigin, ...)`: iptalde taranmamış klasörler yığında kalır; `DiskiBaslat`); kökü olmayan disk baştan taranır;
+   bitince kaydedilir, ardından hemen bir denetim taraması (önceden taranan kısım kapalıyken değişmiş olabilir). `Merkez.Surduruldu`,
+   `BitenTarama`, `KayitYolu` (denetimler için).
+3. **Hatalar:** (2) canlı güncellemede ad karşılaştırması birebir (`KlasoruYenile`, Ordinal): büyük / küçük harfe duyarlı klasörde `a.txt` ile
+   `A.txt` yan yanayken her değişiklikte bir kopya ekleniyordu. (3) Kayıt okunurken beklenmedik hata taramayı hiç başlatmıyordu (`Baslat` her
+   hatayı yakalar). (4) OneDrive gibi bulut yer tutucuları (etiket 0x9000?01A, `dwReserved0`) bağlantı sayılmıyor, içine girilir
+   (`Tarayici.Ozellik`, `BulutYerTutucu`). Windows bu işareti kimi programa gösterir, kimine gizler; gösterirse OneDrive hiç aranmıyordu.
+   Junction / sembolik bağlantı yine atlanır.
+4. **Denetimler:** birimde sorgu ve arama (uzantılar, `*.*`, tırnak, joker), bulut etiketi, kayıt sürüm 2 ve 1. Dizin denetimine "yarım" bölümü
+   (300 klasörlük ağaç; `Tarayici.KlasorBasina` ile yavaşlatılıp yarıda kapatılır, sürdürülür; eksik ve kopya yok; kapalıyken eklenen dosya
+   denetimde bulunur). Linux denemesi `yerel/harness` (`Tarayici.ListeleYerine`: Windows listesi yerine .NET'inki).
+
+**Yapılacaklar:** (1) bu commit'in CI koşusuna bak (canlı izleme; düşen varsa `HATA |`); yeşilse exe'yi win10 günlüğünden `yerel/ci_al.py`
+ile çıkar, SHA denetle, kullanıcıya ver. (2) Kırp'ın main + 1.0.0 onayı bekleniyor (Kırp notu).
+
+## Önceki devir (16 Aralık 2026, 21:20)
 Kullanıcı 21:11'de yeni Claude'a geçeceğini, kalınan yerden devam edilmesini istedi. Ara'da bekleyen iş yok:
 - Son commit'in kodu 21824fa (kapsamlı inceleme düzeltmeleri, aşağıda): CI 49836142158 iki Windows'ta yeşil. Bu commit yalnızca not.
 - Kullanıcıya verilen son Ara exe'si 92d32eb'nin (`53956b76…`); 21824fa'nın exe'si verilmedi. İstenirse o koşunun win10 günlüğünden

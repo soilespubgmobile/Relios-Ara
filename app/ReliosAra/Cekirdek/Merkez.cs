@@ -27,6 +27,9 @@ internal sealed class Merkez : IDisposable
     private bool _yenidenTaranacak;
     private bool _kaydet = true;
     private string? _gunluk;
+    private Dizin? _surdurulecek;
+    private IlkTarama? _ilkTarama;
+    private int _bitenTarama;
 
     public Merkez(IReadOnlyList<string>? diskler = null)
     {
@@ -34,6 +37,15 @@ internal sealed class Merkez : IDisposable
     }
 
     public IReadOnlyList<string> Diskler { get; }
+
+    /// <summary>Kayıt dosyası; null: her zamanki yer (denetimlerde başka bir dosya).</summary>
+    internal string? KayitYolu { get; set; }
+
+    /// <summary>Bu açılışta ilk tarama, önceki açılışta yarıda kalan kayıttan sürdürüldü.</summary>
+    public bool Surduruldu { get; private set; }
+
+    /// <summary>Biten tarama sayısı (denetimler için).</summary>
+    internal int BitenTarama => Volatile.Read(ref _bitenTarama);
 
     public Dizin Dizin => Volatile.Read(ref _dizin);
 
@@ -88,22 +100,38 @@ internal sealed class Merkez : IDisposable
                 try
                 {
                     var saat = System.Diagnostics.Stopwatch.StartNew();
-                    var kayitli = Kayit.Oku();
+                    var kayitli = Kayit.Oku(KayitYolu);
                     if (kayitli is { Sayi: > 0 })
                     {
+                        var yarim = kayitli.Bekleyen is not null;
                         lock (_kilit)
                         {
                             if (!Hazir)
                             {
                                 Volatile.Write(ref _dizin, kayitli);
-                                _kayitliDizin = kayitli;
-                                _kayitSurumu = kayitli.Surum;
-                                Hazir = true;
+                                if (yarim)
+                                {
+                                    // İlk tarama önceki açılışta bitmeden kapatılmış: bulunanlar hemen aranır, tarama kaldığı yerden sürer.
+                                    _surdurulecek = kayitli;
+                                }
+                                else
+                                {
+                                    _kayitliDizin = kayitli;
+                                    _kayitSurumu = kayitli.Surum;
+                                    Hazir = true;
+                                }
                             }
                         }
 
-                        Gunluk.Yaz("Dizin kayıttan yüklendi: " + kayitli.Sayi.ToString(CultureInfo.InvariantCulture) + " öğe, " + saat.ElapsedMilliseconds + " ms");
+                        Gunluk.Yaz((yarim ? "Yarım kalan dizin kayıttan yüklendi: " : "Dizin kayıttan yüklendi: ") + kayitli.Sayi.ToString(CultureInfo.InvariantCulture) +
+                                   " öğe, " + saat.ElapsedMilliseconds + " ms" +
+                                   (yarim ? ", " + kayitli.Bekleyen!.Length.ToString(CultureInfo.InvariantCulture) + " klasör taranmayı bekliyor" : ""));
                     }
+                }
+                catch (Exception ex)
+                {
+                    // Kayıt beklenmedik bir hatayla okunamazsa diskler yine taranır (tarama hiç başlamadan kalmaz).
+                    Gunluk.Hata("Dizin kaydı yüklenemedi", ex);
                 }
                 finally
                 {
@@ -136,23 +164,79 @@ internal sealed class Merkez : IDisposable
         Volatile.Write(ref _beklenen, Hazir ? Math.Max(1, eski.Canli > 0 ? eski.Canli : eski.Sayi) : 0);
         Degisti?.Invoke();
         var saat = System.Diagnostics.Stopwatch.StartNew();
+        var surduruluyor = false;
         try
         {
-            var yeni = new Dizin(Math.Max(1 << 16, eski.Sayi + eski.Sayi / 8), Math.Max(1 << 20, eski.HavuzSayi + eski.HavuzSayi / 8));
-            if (!Hazir)
+            Dizin yeni;
+            IlkTarama? ilk = null;
+            if (Hazir)
             {
-                // İlk tarama (kayıtlı dizin yok): bulunanlar hemen aranabilsin diye taranan dizin baştan gösterilir.
+                yeni = new Dizin(Math.Max(1 << 16, eski.Sayi + eski.Sayi / 8), Math.Max(1 << 20, eski.HavuzSayi + eski.HavuzSayi / 8));
+            }
+            else
+            {
+                // İlk tarama (tamam bir kayıt yok): bulunanlar hemen aranabilsin diye taranan dizin baştan gösterilir. Her diskin taranmayı
+                // bekleyen klasörleri saklanır: program bu sırada kapatılırsa kaldığı yer kaydedilir, sonraki açılışta oradan sürer.
+                var yarim = Interlocked.Exchange(ref _surdurulecek, null);
+                surduruluyor = yarim?.Bekleyen is not null;
+                yeni = surduruluyor
+                    ? yarim!
+                    : new Dizin(Math.Max(1 << 16, eski.Sayi + eski.Sayi / 8), Math.Max(1 << 20, eski.HavuzSayi + eski.HavuzSayi / 8));
+                ilk = new IlkTarama(yeni, Diskler);
+                if (surduruluyor)
+                {
+                    foreach (var i in yarim!.Bekleyen!)
+                    {
+                        var k = i;
+                        while (yeni.Ust[k] >= 0)
+                        {
+                            k = yeni.Ust[k];
+                        }
+
+                        // Bu açılışta olmayan diskin klasörü atlanır (sonraki denetim taramasında dizinden de çıkar).
+                        if (ilk.Yiginlar.TryGetValue(yeni.Ad(k), out var y))
+                        {
+                            y.Push((i, yeni.Yol(i), yeni.Ust[i] < 0));
+                        }
+                    }
+
+                    yarim.Bekleyen = null;
+                    Surduruldu = true;
+                    Volatile.Write(ref _taranan, yeni.Sayi);
+                }
+
+                // Kökü dizinde olmayan diskler (ilk taramada daha başlanmamış ya da sonradan eklenmiş) baştan taranır.
+                foreach (var disk in Diskler)
+                {
+                    if (!yeni.Kokler.Any(r => !yeni.Silindi(r) && string.Equals(yeni.Ad(r), disk, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        Tarayici.DiskiBaslat(yeni, disk, ilk.Yiginlar[disk]);
+                    }
+                }
+
                 Volatile.Write(ref _dizin, yeni);
                 Degisti?.Invoke();
+                if (surduruluyor)
+                {
+                    Gunluk.Yaz("İlk tarama kaldığı yerden sürüyor: " + ilk.Yiginlar.Values.Sum(y => y.Count).ToString(CultureInfo.InvariantCulture) + " klasör bekliyor");
+                }
             }
-            await Task.WhenAll(Diskler.Select(disk => Task.Run(() =>
+
+            var gorev = Task.WhenAll(Diskler.Select(disk => Task.Run(() =>
             {
                 // Tarama arkada, düşük öncelikle (pencere ve öbür programlar yavaşlamasın).
                 var oncelik = Thread.CurrentThread.Priority;
                 Thread.CurrentThread.Priority = ThreadPriority.BelowNormal;
                 try
                 {
-                    Tarayici.DiskiTara(yeni, disk, n => Interlocked.Add(ref _taranan, n), _kapanis.Token);
+                    if (ilk is null)
+                    {
+                        Tarayici.DiskiTara(yeni, disk, n => Interlocked.Add(ref _taranan, n), _kapanis.Token);
+                    }
+                    else
+                    {
+                        Tarayici.KlasoruTara(yeni, ilk.Yiginlar[disk], n => Interlocked.Add(ref _taranan, n), _kapanis.Token);
+                    }
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
                 {
@@ -163,7 +247,14 @@ internal sealed class Merkez : IDisposable
                 {
                     Thread.CurrentThread.Priority = oncelik;
                 }
-            }))).ConfigureAwait(false);
+            })));
+            if (ilk is not null)
+            {
+                ilk.Gorev = gorev;
+                _ilkTarama = ilk;
+            }
+
+            await gorev.ConfigureAwait(false);
             yeni.ToplamlariHesapla();
             yeni.Sikistir();
             yeni.OlusturmaUtc = DateTime.UtcNow;
@@ -178,9 +269,11 @@ internal sealed class Merkez : IDisposable
                 _taramadaBekleyen.Clear();
                 Hazir = true;
                 Taraniyor = false;
+                _ilkTarama = null;
                 _sonTaramaSaati.Restart();
             }
 
+            Interlocked.Increment(ref _bitenTarama);
             SonTaramaUtc = DateTime.UtcNow;
             SonTaramaSuresi = saat.Elapsed;
             Gunluk.Yaz("Tarama bitti: " + yeni.Sayi.ToString(CultureInfo.InvariantCulture) + " öğe, " + saat.ElapsedMilliseconds + " ms (" + string.Join(" ", Diskler) + ")");
@@ -194,6 +287,11 @@ internal sealed class Merkez : IDisposable
             // Eski dizinin ve tarama sırasında büyüyen dizilerin belleği hemen geri verilsin.
             eski = null!;
             GC.Collect();
+            if (surduruluyor && !_kapanis.IsCancellationRequested)
+            {
+                // Önceki açılışta taranan kısım, program kapalıyken değişmiş olabilir: diskler her açılıştaki gibi bir kez denetlenir.
+                _ = Task.Run(TaraAsync);
+            }
         }
         catch (OperationCanceledException)
         {
@@ -216,13 +314,19 @@ internal sealed class Merkez : IDisposable
         }
     }
 
-    /// <summary>Dizin kaydedildiğinden beri değiştiyse kaydeder.</summary>
+    /// <summary>Dizin kaydedildiğinden beri değiştiyse kaydeder. Kapanışta ilk tarama bitmemişse kaldığı yeri kaydeder.</summary>
     public void KaydetGerekirse()
     {
         lock (_kayitKilidi)
         {
+            if (!Hazir)
+            {
+                YarimKaydet();
+                return;
+            }
+
             var d = Dizin;
-            if (!Hazir || (ReferenceEquals(d, _kayitliDizin) && d.Surum == _kayitSurumu && File.Exists(Kayit.Yol)))
+            if (ReferenceEquals(d, _kayitliDizin) && d.Surum == _kayitSurumu && File.Exists(KayitYolu ?? Kayit.Yol))
             {
                 return;
             }
@@ -231,7 +335,7 @@ internal sealed class Merkez : IDisposable
             {
                 var saat = System.Diagnostics.Stopwatch.StartNew();
                 var surum = d.Surum;
-                Kayit.Kaydet(d);
+                Kayit.Kaydet(d, KayitYolu);
                 _kayitliDizin = d;
                 _kayitSurumu = surum;
                 Gunluk.Yaz("Dizin kaydedildi: " + d.Sayi.ToString(CultureInfo.InvariantCulture) + " öğe, " + saat.ElapsedMilliseconds + " ms");
@@ -241,6 +345,51 @@ internal sealed class Merkez : IDisposable
                 Gunluk.Hata("Dizin kaydedilemedi", ex);
             }
         }
+    }
+
+    /// <summary>
+    /// Kapanışta ilk tarama bitmemişse: bulunanlar ve taranmayı bekleyen klasörler kaydedilir; sonraki açılışta bulunanlar hemen aranır,
+    /// tarama kaldığı yerden sürer. Yalnızca tarama durmuşken (Dispose bekler); durmadıysa kaydedilmez.
+    /// </summary>
+    private void YarimKaydet()
+    {
+        var ilk = _ilkTarama;
+        if (!_kaydet || !_kapanis.IsCancellationRequested || ilk?.Gorev is not { IsCompleted: true })
+        {
+            return;
+        }
+
+        try
+        {
+            var saat = System.Diagnostics.Stopwatch.StartNew();
+            var bekleyen = ilk.Yiginlar.Values.SelectMany(y => y.Select(x => x.Ust)).ToArray();
+            Kayit.Kaydet(ilk.Dizin, KayitYolu, bekleyen);
+            Gunluk.Yaz("Yarım kalan dizin kaydedildi: " + ilk.Dizin.Sayi.ToString(CultureInfo.InvariantCulture) + " öğe, " +
+                       bekleyen.Length.ToString(CultureInfo.InvariantCulture) + " klasör taranmayı bekliyor, " + saat.ElapsedMilliseconds + " ms");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OutOfMemoryException)
+        {
+            Gunluk.Hata("Yarım kalan dizin kaydedilemedi", ex);
+        }
+    }
+
+    /// <summary>İlk taramanın durumu: dizin, her diskin taranmayı bekleyen klasörleri ve tarama görevi.</summary>
+    private sealed class IlkTarama
+    {
+        public IlkTarama(Dizin dizin, IReadOnlyList<string> diskler)
+        {
+            Dizin = dizin;
+            foreach (var disk in diskler)
+            {
+                Yiginlar[disk] = new Stack<(int Ust, string Yol, bool Kok)>();
+            }
+        }
+
+        public Dizin Dizin { get; }
+
+        public Dictionary<string, Stack<(int Ust, string Yol, bool Kok)>> Yiginlar { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        public Task? Gorev { get; set; }
     }
 
     // ------------------------------------------------------------------ canlı güncelleme
@@ -449,7 +598,9 @@ internal sealed class Merkez : IDisposable
         }
 
         var kok = d.Ust[i] < 0;
-        var eski = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        // Ad birebir karşılaştırılır: harfi değişen ad (eskisi silinir, yenisi eklenir) ve büyük / küçük harfe duyarlı klasörde yan yana
+        // duran "a.txt" ile "A.txt" doğru eşleşir (harf gözetmeden eşleşince her değişiklikte bir kopya daha ekleniyordu).
+        var eski = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var c in d.CocuklariAl(i))
         {
             if (!d.Silindi(c))
@@ -521,5 +672,18 @@ internal sealed class Merkez : IDisposable
 
         _izleyiciler.Clear();
         _isleyici?.Join(3000);
+
+        // İlk tarama sürüyorsa durması beklenir (kaldığı yer kaydedilebilsin; her klasörden önce bakıldığı için kısa sürer).
+        if (_ilkTarama?.Gorev is { } gorev)
+        {
+            try
+            {
+                gorev.Wait(5000);
+            }
+            catch (AggregateException)
+            {
+                // iptal edildi
+            }
+        }
     }
 }

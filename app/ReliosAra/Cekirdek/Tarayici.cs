@@ -58,13 +58,34 @@ internal static class Tarayici
         return l;
     }
 
+    /// <summary>Denetimler için: her klasör taranmadan önce çağrılır (taramayı yavaşlatıp yarıda kesebilmek için). Programda null.</summary>
+    internal static Action? KlasorBasina { get; set; }
+
+    /// <summary>Denetimler için: Windows'un klasör listesinin yerine (Linux'ta deneme). Programda null.</summary>
+    internal static Func<string, List<Oge>, bool>? ListeleYerine { get; set; }
+
     /// <summary>Kök klasörde atlanacak mı (yalnızca diskin kökündeki bu adlar).</summary>
     public static bool Atlanir(string ad) => AtlananKokKlasorler.Contains(ad);
+
+    /// <summary>
+    /// Bulut eşitleme yer tutucusunun etiketi mi (OneDrive ve benzerleri: IO_REPARSE_TAG_CLOUD, CLOUD_1-F = 0x9000?01A). Windows bu
+    /// klasörleri bazı programlara "yeniden ayrıştırma noktası" olarak gösterir; ama bağlantı değildirler (başka bir yeri göstermezler).
+    /// </summary>
+    internal static bool BulutYerTutucu(uint etiket) => (etiket & 0xFFFF0FFF) == 0x9000001A;
+
+    /// <summary>Windows'un verdiği özellikler; bulut yer tutucusunun "yeniden ayrıştırma noktası" işareti kaldırılır (olağan klasör / dosya).</summary>
+    internal static uint Ozellik(uint ozellik, uint etiket) =>
+        (ozellik & 0x400) != 0 && BulutYerTutucu(etiket) ? ozellik & ~0x400u : ozellik;
 
     /// <summary>Klasörün öğeleri. Okunamazsa boş liste ve false.</summary>
     public static bool Listele(string klasor, List<Oge> hedef)
     {
         hedef.Clear();
+        if (ListeleYerine is { } yerine)
+        {
+            return yerine(klasor, hedef);
+        }
+
         var yol = UzunYol(klasor.TrimEnd('\\') + "\\*");
         using var h = FindFirstFileExW(yol, 1 /* FindExInfoBasic */, out var v, 0, IntPtr.Zero, 2 /* FIND_FIRST_EX_LARGE_FETCH */);
         if (h.IsInvalid)
@@ -82,7 +103,8 @@ internal static class Tarayici
 
             var boyut = ((long)v.nFileSizeHigh << 32) | v.nFileSizeLow;
             var zaman = ((long)v.ftLastWriteTime.dwHighDateTime << 32) | v.ftLastWriteTime.dwLowDateTime;
-            hedef.Add(new Oge(ad, v.dwFileAttributes, boyut, zaman));
+            // dwReserved0: "yeniden ayrıştırma noktası" ise etiketi (bulut yer tutucusu bağlantı sayılmaz, içine girilir).
+            hedef.Add(new Oge(ad, Ozellik(v.dwFileAttributes, v.dwReserved0), boyut, zaman));
         }
         while (FindNextFileW(h, out v));
 
@@ -96,20 +118,35 @@ internal static class Tarayici
     /// <summary>Bir diski baştan sona tarar ve dizine ekler. İlerleme: taranan öğe sayısı.</summary>
     public static void DiskiTara(Dizin d, string disk, Action<int>? ilerleme, CancellationToken iptal)
     {
-        var kok = d.Ekle(-1, disk, true, 0, 0, 0x10);
-        KlasoruTara(d, kok, disk + "\\", true, ilerleme, iptal);
+        var yigin = new Stack<(int Ust, string Yol, bool Kok)>();
+        DiskiBaslat(d, disk, yigin);
+        KlasoruTara(d, yigin, ilerleme, iptal);
     }
+
+    /// <summary>Diskin kökünü dizine ekler ve taranacak klasörler sırasına koyar.</summary>
+    public static void DiskiBaslat(Dizin d, string disk, Stack<(int Ust, string Yol, bool Kok)> yigin) =>
+        yigin.Push((d.Ekle(-1, disk, true, 0, 0, 0x10), disk + "\\", true));
 
     /// <summary>Klasörü ve (bağlantı olmayan) alt klasörlerini derinlemesine tarar; öğeleri <paramref name="ust"/> altına ekler.</summary>
     public static void KlasoruTara(Dizin d, int ust, string yol, bool kok, Action<int>? ilerleme, CancellationToken iptal)
     {
         var yigin = new Stack<(int Ust, string Yol, bool Kok)>();
         yigin.Push((ust, yol, kok));
+        KlasoruTara(d, yigin, ilerleme, iptal);
+    }
+
+    /// <summary>
+    /// Sıradaki klasörleri ve (bağlantı olmayan) alt klasörlerini derinlemesine tarar. İptal edilirse henüz taranmamış klasörler sırada
+    /// kalır: her klasör ya bütünüyle taranmış (öğeleri dizinde, alt klasörleri sırada) ya da sıradadır (yarım kalan ilk tarama oradan sürer).
+    /// </summary>
+    public static void KlasoruTara(Dizin d, Stack<(int Ust, string Yol, bool Kok)> yigin, Action<int>? ilerleme, CancellationToken iptal)
+    {
         var liste = new List<Oge>(256);
         var sayac = 0;
         while (yigin.Count > 0)
         {
             iptal.ThrowIfCancellationRequested();
+            KlasorBasina?.Invoke();
             var (u, y, k) = yigin.Pop();
             if (!Listele(y, liste))
             {

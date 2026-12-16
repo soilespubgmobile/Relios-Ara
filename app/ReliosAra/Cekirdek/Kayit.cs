@@ -11,15 +11,23 @@ namespace ReliosAra.Cekirdek;
 internal static class Kayit
 {
     private const string Imza = "RELIOSARA-DIZIN";
-    private const int Surum = 1;
+
+    /// <summary>2: yarım kalan ilk taramanın bekleyen klasörleri de yazılır. 1 de okunur (önceki sürümün kaydı çöpe gitmesin).</summary>
+    private const int Surum = 2;
 
     public static string Yol => Path.Combine(Klasorler.Kok, "dizin.bin");
 
     /// <summary>Diskin seri numarası (denetimlerde değiştirilebilir).</summary>
     internal static Func<string, uint> SeriNo { get; set; } = DiskSeriNo;
 
-    /// <summary>Dizini kaydeder; kaydedilen öğe sayısını döndürür.</summary>
-    public static int Kaydet(Dizin d, string? yol = null)
+    /// <summary>
+    /// Dizini kaydeder; kaydedilen öğe sayısını döndürür. <paramref name="bekleyen"/>: ilk tarama yarıda kaldıysa taranmayı bekleyen
+    /// klasörler (sonraki açılışta tarama oradan sürer); tamam dizinde null.
+    /// </summary>
+    public static int Kaydet(Dizin d, string? yol = null, int[]? bekleyen = null) => Kaydet(d, yol, bekleyen, Surum);
+
+    /// <summary>Denetimler için: eski sürümle de yazabilir.</summary>
+    internal static int Kaydet(Dizin d, string? yol, int[]? bekleyen, int surum)
     {
         yol ??= Yol;
         Directory.CreateDirectory(Path.GetDirectoryName(yol)!);
@@ -33,7 +41,7 @@ internal static class Kayit
                 using (var w = new BinaryWriter(gz, Encoding.UTF8))
                 {
                     // Yazılırken dizin değişmesin (canlı güncelleme bekler).
-                    d.Kilitli(() => sayi = Yaz(d, w));
+                    d.Kilitli(() => sayi = Yaz(d, w, bekleyen, surum));
                 }
 
                 fs.Flush(true);
@@ -78,7 +86,7 @@ internal static class Kayit
         }
     }
 
-    private static int Yaz(Dizin d, BinaryWriter w)
+    private static int Yaz(Dizin d, BinaryWriter w, int[]? bekleyen, int surum)
     {
         var n = d.Sayi;
         // Silinmemiş öğeler, sıraları korunarak yeni numaralarla (çocuk hep üstünden sonra kalır).
@@ -96,8 +104,14 @@ internal static class Kayit
         }
 
         w.Write(Imza);
-        w.Write(Surum);
+        w.Write(surum);
         w.Write(d.OlusturmaUtc.Ticks);
+        var yarim = surum >= 2 && bekleyen is not null;
+        if (surum >= 2)
+        {
+            w.Write(yarim);
+        }
+
         var kokler = d.Kokler.Where(k => yeni[k] >= 0).ToList();
         w.Write(kokler.Count);
         foreach (var k in kokler)
@@ -135,6 +149,17 @@ internal static class Kayit
             w.Write(tampon, 0, uz);
         }
 
+        if (yarim)
+        {
+            // Taranmayı bekleyen klasörler, yeni numaralarıyla (silinmişler atlanır).
+            var l = bekleyen!.Where(i => i >= 0 && i < n && yeni[i] >= 0).Select(i => yeni[i]).ToArray();
+            w.Write(l.Length);
+            foreach (var i in l)
+            {
+                w.Write(i);
+            }
+        }
+
         w.Write(Imza);
         return canli;
     }
@@ -165,12 +190,19 @@ internal static class Kayit
             using var fs = new FileStream(yol, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 1 << 16);
             using var gz = new GZipStream(fs, CompressionMode.Decompress);
             using var r = new BinaryReader(gz, Encoding.UTF8);
-            if (r.ReadString() != Imza || r.ReadInt32() != Surum)
+            if (r.ReadString() != Imza)
+            {
+                return null;
+            }
+
+            var surum = r.ReadInt32();
+            if (surum is < 1 or > Surum)
             {
                 return null;
             }
 
             var olusturma = new DateTime(r.ReadInt64(), DateTimeKind.Utc);
+            var yarim = surum >= 2 && r.ReadBoolean();
             var kokSayisi = r.ReadInt32();
             var gecerli = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             for (var k = 0; k < kokSayisi; k++)
@@ -257,12 +289,41 @@ internal static class Kayit
                 yeni[i] = d.Ekle(u, ad, 0, uz[i], boyut[i], zaman[i], bayrak[i]);
             }
 
+            int[]? bekleyen = null;
+            if (yarim)
+            {
+                var m = r.ReadInt32();
+                if (m < 0 || m > n)
+                {
+                    return null;
+                }
+
+                var l = new List<int>(m);
+                for (var k = 0; k < m; k++)
+                {
+                    var i = r.ReadInt32();
+                    if (i < 0 || i >= n)
+                    {
+                        return null;
+                    }
+
+                    // Geçersiz diskin klasörü beklenmez (o disk baştan taranır).
+                    if (yeni[i] >= 0 && d.Klasor(yeni[i]))
+                    {
+                        l.Add(yeni[i]);
+                    }
+                }
+
+                bekleyen = l.ToArray();
+            }
+
             if (r.ReadString() != Imza)
             {
                 return null;
             }
 
             d.ToplamlariHesapla();
+            d.Bekleyen = bekleyen;
             return d;
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or EndOfStreamException or UnauthorizedAccessException or OutOfMemoryException or ArgumentException or IndexOutOfRangeException or OverflowException)
