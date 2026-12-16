@@ -441,12 +441,12 @@ internal static class DizinDenetimleri
             // Okunanlardan rastgele 2000 öğe kaydedilen dizinde aynı yol, boyut ve zamanla var mı.
             var rastgele = new Random(7);
             var tutan = 0;
-            var bakilan = 0;
+            var denenen = 0;
             for (var k = 0; k < 2000 && okunan.Sayi > 0; k++)
             {
                 var i = rastgele.Next(okunan.Sayi);
                 var j = d.Bul(okunan.Yol(i));
-                bakilan++;
+                denenen++;
                 if (j >= 0 && d.Boyut[j] == okunan.Boyut[i] && d.Zaman[j] == okunan.Zaman[i] && d.Klasor(j) == okunan.Klasor(i))
                 {
                     tutan++;
@@ -454,7 +454,7 @@ internal static class DizinDenetimleri
             }
 
             // Canlı güncelleme arada birkaç öğeyi değiştirmiş olabilir.
-            r.Dogru(tutan >= bakilan - 20, "kayıt: okunan rastgele " + Bicim.Sayi(bakilan) + " öğenin " + Bicim.Sayi(tutan) + " tanesi dizindekiyle aynı");
+            r.Dogru(tutan >= denenen - 20, "kayıt: okunan rastgele " + Bicim.Sayi(denenen) + " öğenin " + Bicim.Sayi(tutan) + " tanesi dizindekiyle aynı");
         }
         m.Dispose();
     }
