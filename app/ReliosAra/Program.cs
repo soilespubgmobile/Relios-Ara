@@ -17,6 +17,7 @@ internal static class Program
 {
     private const string KilitAdi = @"Local\ReliosAra.Pencere";
     private const string OneGelAdi = @"Local\ReliosAra.OneGel";
+    private const string OneGeldiAdi = @"Local\ReliosAra.OneGeldi";
     internal static string[] Argumanlar = Array.Empty<string>();
 
     [STAThread]
@@ -32,14 +33,22 @@ internal static class Program
                 return Kontrol.Denetimler.Calistir(denetim, args);
             }
 
-            // Tek pencere: program zaten açıksa o pencere öne gelir.
-            using var kilit = new Mutex(true, KilitAdi, out var ilk);
+            // Tek pencere: program zaten açıksa o pencere öne gelir. Açık olan o sırada kapanıyorsa (yanıt vermez) kilidin
+            // bırakılması beklenir ve program her zamanki gibi açılır.
+            using var kilit = new Mutex(false, KilitAdi);
             using var oneGel = new EventWaitHandle(false, EventResetMode.AutoReset, OneGelAdi);
-            if (!ilk)
+            using var oneGeldi = new EventWaitHandle(false, EventResetMode.AutoReset, OneGeldiAdi);
+            if (!KilidiAl(kilit, 0))
             {
                 AllowSetForegroundWindow(-1);
+                oneGeldi.Reset();
                 oneGel.Set();
-                return 0;
+                if (oneGeldi.WaitOne(2000) || !KilidiAl(kilit, 8000))
+                {
+                    return 0;
+                }
+
+                Gunluk.Yaz("Önceki pencere kapanırken açıldı.");
             }
 
             Gunluk.Yaz("Relios Ara " + Sabitler.Surum + " açıldı.");
@@ -47,7 +56,11 @@ internal static class Program
             using var merkez = new Merkez();
             var pencere = new AnaPencere(merkez);
             var bekleme = ThreadPool.RegisterWaitForSingleObject(oneGel, (_, _) =>
-                pencere.Dispatcher.BeginInvoke(new Action(() => OneGetir(pencere))), null, -1, false);
+                pencere.Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    OneGetir(pencere);
+                    oneGeldi.Set();
+                })), null, -1, false);
             pencere.Loaded += (_, _) => _ = merkez.Baslat();
             app.ShutdownMode = ShutdownMode.OnMainWindowClose;
             var sonuc = app.Run(pencere);
@@ -70,6 +83,19 @@ internal static class Program
             }
 
             return 1;
+        }
+    }
+
+    /// <summary>Tek pencere kilidini alır (önceki kopya beklenmedik biçimde kapandıysa kilit yine alınır).</summary>
+    private static bool KilidiAl(Mutex kilit, int ms)
+    {
+        try
+        {
+            return kilit.WaitOne(ms);
+        }
+        catch (AbandonedMutexException)
+        {
+            return true;
         }
     }
 

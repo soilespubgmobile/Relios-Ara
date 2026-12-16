@@ -50,6 +50,9 @@ Kullanıcıyla her zaman Türkçe konuş. Kısa ve doğrudan ol. Depo herkese a�
 - Bulunan (bu commit): pencere kapanınca program dizini kaydederken (GitHub'da ~4 sn) tek pencere kilidi hâlâ tutuluyordu; o arada yeniden
   açılan program "zaten açık" sanıp kapanıyor, ekranda hiçbir şey görünmüyordu. Kilit artık kayıttan önce bırakılıyor; kayıt okunurken
   yenisi yerine konabiliyor (FileShare.Delete), konamazsa 5 kez denenir. Açılış denetimine "kapatıp hemen yeniden aç" eklendi.
+- CI 49799406817 (6796944): o yeni denetim iki Windows'ta da düştü: pencere kaybolduğu an ile kilidin bırakıldığı an arasında açılan kopya
+  yine kapanıyordu. Şimdi (bu commit) ikinci kopya öne gelme isteğine yanıt bekliyor (`Local\ReliosAra.OneGeldi`, 2 sn); yanıt gelmezse
+  kilidi 8 sn'ye kadar bekleyip her zamanki gibi açılıyor. Geri kalan her şey geçmişti (birim, dizin, pencere, açılış).
 - Tarama hızı: GitHub'da soğuk diskte 2.200-3.500 öğe/sn (ilk tarama), aynı makinede ikinci kez 16-20 sn (diskin önbelleği): yavaşlık
   makinenin diskinden.
 
