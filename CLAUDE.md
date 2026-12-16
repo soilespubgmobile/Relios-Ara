@@ -34,10 +34,31 @@ Kullanıcıyla her zaman Türkçe konuş. Kısa ve doğrudan ol. Depo herkese a�
   (`Local\ReliosAra.Pencere` + `Local\ReliosAra.OneGel`).
 
 ## Denetimler
-- `--birim-kontrol <rapor>` (`Kontrol/BirimDenetimleri.cs` Linux'ta da derlenir: `/home/claude/ara-harness`), `--dizin-kontrol <rapor>`,
+- `--birim-kontrol <rapor>` (`Kontrol/BirimDenetimleri.cs` Linux'ta da derlenir; bunun için kullanılan `/home/claude/ara-harness` eski oturumla
+  silindi, gerekirse Relios-k-rp'deki `yerel/harness` örnek alınarak yeniden kurulur), `--dizin-kontrol <rapor>`,
   `--pencere-kontrol <rapor> --ekran <klasör>`; iş akışında ayrıca açılış denetimi (gerçek exe).
 - Exe ve ekran görüntüleri günlüğe base64 yazılır (`EXE-BASLA` / `E|`, `RESIM-BASLA` / `R|`).
-- Bu ortamda WPF derlenemiyor (NuGet kapalı): derleme yalnızca GitHub'da.
+- Bu ortamda NuGet kapalı: gerçek exe yalnızca GitHub'da derlenir. **Ama bütün C# kodu (pencere dahil) yüklemeden önce yerelde tip
+  denetiminden geçer:** `apt-get install -y dotnet-sdk-10.0`, sonra `bash yerel/tip-denetimi.sh app/ReliosAra ReliosAra` (ilk sefer ~1 dk kurar).
+  XAML'i denetlemez, programı çalıştırmaz.
 
-## Durum
-- 16 Aralık: çekirdek yerelde 121 / 121. Pencere, denetimler ve CI yazıldı; ilk GitHub koşusu bekleniyor.
+## Durum (16 Aralık 2026, 15:19)
+Program yazılmış durumda; yayımlanmadı. Kullanıcının sırası: önce Relios Kırp bitecek (onun devir notu `Relios-k-rp/CLAUDE.md`), sonra Ara.
+
+- **1. koşu** (`49749430275`, 6752164), iki Windows'ta: birim 148 / 148 (İngilizce ve Türkçe dil ayarıyla), pencere 38 / 38, açılış denetimi geçti.
+  Dizin denetimi düştü:
+  - iki makinede: ağaç karşılaştırmasında bir klasörün değişme zamanı ~2 ms farklı (`uzun\klasör-0…5`), aynı fark kayıttan okunan dizinde de;
+    yol, tür ve boyut aynı. Nedeni kesinleşmedi; 2505916 bunun için listeyi durulunca karşılaştırıyor.
+  - yalnızca windows-2022'de: "kayıt: bütün diskler 23 MB, yazma 3737 ms, okuma 1834 ms".
+- **2. koşu** (`49755556312`, 2505916): bu ikisi için yazılan düzeltmeler (liste durulunca karşılaştırma, kaydedilen öğe sayısıyla karşılaştırma)
+  **hiç çalışamadı**, çünkü derleme durdu: `Kontrol/DizinDenetimleri.cs` 444. satırda `bakilan` adı aynı yöntemde ikinci kez tanımlanmıştı.
+- **Bu yüklemeyle:** o değişkenin adı `denenen` yapıldı; tip denetimi temiz. Programın kendisinde değişiklik yok. Kod bu oturumda baştan sona
+  incelenmedi, yalnızca bu hata düzeltildi.
+
+### Sıradaki işler
+1. `gh run list -R soilespubgmobile/Relios-Ara` ile yeni koşuya bak: dizin denetimi düzeltmeleri ilk kez çalışacak.
+2. Tarama hızı: GitHub makinesinde 1.450.257 öğe 360 sn sürdü (4.024 öğe / sn), bellek 238 MB dizin, 539 MB süreç; arama 5-15 ms, yalnızca
+   `system32\drivers\` 433 ms. Taramanın neden bu kadar sürdüğü (makinenin diski mi, program mı) incelenmedi.
+3. Ekran görüntülerine (günlükte `RESIM-BASLA` / `R|`) bu oturumda bakılmadı.
+4. Kırp'ta bulunanların benzerini Ara'da da ara: kapanışta arka plan işinin bitmesini bekleme, beklenmedik hatada pencerenin takılı kalması.
+5. Hepsi temizse kullanıcıya exe'yi ver ve yayın için onayını sor.
