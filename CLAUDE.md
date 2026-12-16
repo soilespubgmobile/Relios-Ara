@@ -12,6 +12,14 @@ Kullanıcıyla her zaman Türkçe konuş. Kısa ve doğrudan ol. Depo herkese a�
 - GitHub koşusunu canlı izleme; ~30 dk sonra bak.
 - Arka planda sürekli çalışan bir şey olmayacak: program kapanınca hiçbir şey çalışmaz (hizmet, görev, başlangıç kaydı yok).
 
+## DEVİR (16 Aralık 2026, 21:20): önce Relios-k-rp'nin CLAUDE.md'sindeki DEVİR (21:20) bölümünü oku
+Kullanıcı 21:11'de yeni Claude'a geçeceğini, kalınan yerden devam edilmesini istedi. Ara'da bekleyen iş yok:
+- Son commit'in kodu 21824fa (kapsamlı inceleme düzeltmeleri, aşağıda): CI 49836142158 iki Windows'ta yeşil. Bu commit yalnızca not.
+- Kullanıcıya verilen son Ara exe'si 92d32eb'nin (`53956b76…`); 21824fa'nın exe'si verilmedi. İstenirse o koşunun win10 günlüğünden
+  `yerel/ci_al.py` ile çıkarılır (SHA denetlenir).
+- Yayın: Kırp'ın main + 1.0.0 onayı soruldu, yanıt yok; Ara için yayın henüz sorulmadı. Onaysız main'e ya da yayına dokunma.
+- Kullanıcı isterse: ilk tarama bitmeden kapatılınca kayıt (aşağıda "Yapılacaklar" 2).
+
 ## Program
 - C# WPF, .NET Framework 4.8, tek exe `Relios Ara.exe`, asInvoker (yönetici izni yok), kurulum yok. Yalnızca
   `%LOCALAPPDATA%\Relios Ara` klasörüne yazar (dizin.bin, gunluk.txt).
@@ -43,7 +51,8 @@ Kullanıcıyla her zaman Türkçe konuş. Kısa ve doğrudan ol. Depo herkese a�
   XAML'i denetlemez, programı çalıştırmaz.
 
 ## Kapsamlı inceleme (16 Aralık 2026, 18:30-): kullanıcı "hata var mı kapsamlı incele" dedi
-**Bu commit'te (tip denetiminden geçti; GitHub sonucu GÖRÜLMEDİ):**
+**21824fa (tip denetiminden geçti; GitHub: CI 49836142158 iki Windows'ta yeşil: birim 150 + 150, dizin 44, pencere 47; kapatıp hemen
+yeniden açınca pencere 209-216 ms):**
 - **Program kapanabiliyordu (sağlamlık):** Windows'un dosya değişikliği bildirimleri (`FileSystemWatcher` olayları) iş parçacığı havuzunda,
   canlı güncelleme kendi iş parçacığında çalışıyor; oralardaki yakalanmamış bir hata (ör. beklenmedik bir yol biçimi) bütün programı
   kapatırdı. Şimdi `Bildir` ve canlı güncellemenin her turu (`IsleBirKez`) her hatayı günlüğe yazar ve dizini yeniden taratarak onarır.
@@ -53,7 +62,7 @@ Kullanıcıyla her zaman Türkçe konuş. Kısa ve doğrudan ol. Depo herkese a�
 - İncelenip sorun bulunmayanlar: tek pencere el sıkışması, kayıt (kilitli yazma, geçici dosya + değiştirme, bozuk kayıt yok sayılır),
   açma / klasörde gösterme / pano / sürükleme (yalnızca kopya ve bağlantı; taşıma yok), simgeler.
 
-## DEVİR (16 Aralık 2026, 16:45): yeni oturum önce Relios-k-rp'nin, sonra bu notu oku
+## Önceki devir (16 Aralık 2026, 16:45)
 Sıra: önce Relios Kırp'ın yapılacakları (onun notundaki DEVİR bölümü), sonra Ara.
 
 **Bitenler (GitHub'da kanıtlı):**
@@ -66,7 +75,7 @@ Sıra: önce Relios Kırp'ın yapılacakları (onun notundaki DEVİR bölümü),
 değişiklikler için açılışta yapılan tam tarama ve 0'dan sayan sayaç. Kullanıcıya anlatıldı (yönetici izni olmadan Windows'un değişiklik
 kaydı okunamaz; tam tarama bu yüzden).
 
-**Bu commit'te (yerel tip denetiminden geçti; GitHub sonucu GÖRÜLMEDİ):**
+**92d32eb'de (yerel tip denetiminden geçti; GitHub sonucu aşağıda, "Sonuç (17:06)"):**
 - Dizin hazırken yapılan taramada (açılıştaki denetim, Yenile, taşan bildirimler) durum yazısı "1.234.567 öğe · değişiklikler
   denetleniyor %40": öğe sayısı şimdiki dizinin, yüzde okunanın taramanın başındaki öğe sayısına oranı (`Merkez.DenetimYuzdesi`, en çok 99).
   İlk taramada eskisi gibi "Diskler taranıyor… N öğe". İpucu yazısı da açıklıyor.
