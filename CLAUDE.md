@@ -49,11 +49,16 @@ karşılaştırmayı baştan başlatırdı). **Düzeltme (bu commit):** korunaca
 kopyalarda seçim boşalınca karşılaştırma sürer, sonucu yalnızca seçili grubun altına yazılır (`_seciliGrup`). Pencere denetimine yenileme
 sürerken seçim eklendi. Tip denetiminden geçti; GitHub sonucu GÖRÜLMEDİ.
 
-**Yayın:** kullanıcı 04:42'de Kırp ve Ara için main + 1.0.0 onayı verdi (Kırp notu). GitHub yayınını bu oturum açamıyor (403); kullanıcı
-açıyor. **Yapılacaklar:** (1) bu commit'in CI'ı yeşilse: exe'yi win10 günlüğünden çıkar (koşu sürerken `gh run view --log` vermez:
-`gh api repos/soilespubgmobile/Relios-Ara/actions/jobs/<iş>/logs`), ekran görüntüleri yalnızca win11 işinin günlüğünde; `11-kopyalar`a bak.
-(2) Ara'nın main'ini aç (`git push origin HEAD:refs/heads/main`), kullanıcıya `Relios-Ara-1.0.0.exe` + sürüm notu ver (etiket `v1.0.0`,
-hedef `main`, başlık "Relios Ara 1.0.0").
+**Sonuç (08:50): 3be2711, CI 49975687608 iki Windows'ta yeşil** (win10 işi 55 dk GitHub sırasında kalıp başlamadı: koşu iptal edilip
+yalnızca o iş yeniden çalıştırıldı, deneme 2; win11 deneme 1'den): birim 188 + 188, dizin 53, pencere 64 (yeni "yenileme sürerken yapılan
+seçim korunuyor" ve içerik karşılaştırması iki makinede de), açılış tamam (pencere 251-391 ms, ilk tarama + kayıt 14-23 sn, bellek
+414-440 MB, boşta 20 sn'de 0,14-1,22 sn işlemci, kapatıp hemen açınca 208-320 ms). `11-kopyalar`: sonuç ikinci satırda tam okunuyor.
+Exe 291.840 bayt, SHA-256 `47ceaaf79fd4a4754ce4dfc7faf5ce8bab4632c3b54d41b03b7326ed8764b52e`.
+
+**Yayın:** kullanıcı 04:42'de Kırp ve Ara için main + 1.0.0 onayı verdi (Kırp notu). main bu notun commit'inden açıldı (önceden yoktu;
+varsayılan dal hâlâ surum-1.0.0, değiştirilmedi). GitHub yayınını bu oturum açamıyor (403; atlatılmadı): kullanıcıya
+`Relios-Ara-1.0.0.exe` (yukarıdaki SHA) ve sürüm notu verildi; yayını kendisi açacak: etiket `v1.0.0`, hedef `main`, başlık
+"Relios Ara 1.0.0". **Bekleyen iş yok.** Sonraki değişiklikler sürüm kuralıyla (düzeltme 1.0.1, özellik 1.1.0; özellikten önce kullanıcıya sor).
 
 ## DEVİR (16 Aralık 2026, 22:05): önce Relios-k-rp'nin CLAUDE.md'sindeki DEVİR bölümünü oku
 21:22 kullanıcı: "Ara için hata var mı, eklenecek ya da mantıklı önerin var mı". İnceleme: 4 hata, 4 öneri (a joker / tırnak, b yarım
