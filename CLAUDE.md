@@ -12,10 +12,10 @@ Kullanıcıyla her zaman Türkçe konuş. Kısa ve doğrudan ol. Depo herkese a�
 - GitHub koşusunu canlı izleme; ~30 dk sonra bak.
 - Arka planda sürekli çalışan bir şey olmayacak: program kapanınca hiçbir şey çalışmaz (hizmet, görev, başlangıç kaydı yok).
 
-## DEVİR (17 Aralık 2026, 22:30): 1.0.1, dal `surum-1.0.1`; önce bunu, sonra aşağıdaki 04:50'yi oku
+## DEVİR (17 Aralık 2026, 22:30; 18 Aralık 01:00 yayımlandı): 1.0.1, dal `surum-1.0.1`; önce bunu, sonra aşağıdaki 04:50'yi oku
 21:42 kullanıcı: "ARA KAPSAMLI İNCELE HATA VAR MI?". 1.0.0'ın yayınını kullanıcı henüz açmamıştı (etiket / yayın yoktu). Bütün program kodu
 satır satır okundu. Düzeltmeler 1.0.1 (sürüm kuralı); yeni çalışma dalı `surum-1.0.1` (main'den; iş akışı artık `surum-*` dallarında da
-çalışır). **main'e dokunulmadı; 1.0.1'in main'i ve yayını için kullanıcının onayı gerekir.**
+çalışır). main 1.0.1'e kullanıcının onayıyla taşındı (aşağıda "Yayın").
 
 **bcdcca5: tip denetimi ve Linux'ta 172 / 172 (`yerel/harness`); GitHub sonucu aşağıda.**
 1. **Her tarama bitiminde pencere donabiliyordu (gerçek hata):** tarama bitince dizin kaydedilir; `Kayit.Kaydet` dizinin kilidini sıkıştırma
@@ -60,9 +60,19 @@ kusur da 1.0.1'e alındı (bu commit; tip denetimi ve Linux'ta 175 / 175):
 - Yavaş GitHub makinesi için: tam tarama beklemesi dizin denetiminde 30 dk, pencerede 25 dk; adım sınırları 50 / 40 dk, iş 150 dk.
 - Ağ kodu: her koşuda iki ayrı denetim var (kaynak taraması `kaynak.ps1`; derlenmiş exe'de ağ türü / kitaplığı yok: `AgKoduYok`). 1.0.1'in
   yeni kodu yalnızca yerel dosya sistemi çağrısı ekledi (GetLongPathNameW).
-- **Yapılacaklar:** (1) bu commit'in CI'ına ~30-40 dk sonra bak (`gh api repos/soilespubgmobile/Relios-Ara/actions/runs?branch=surum-1.0.1`).
-  (2) Yeşilse exe'yi win10 günlüğünden çıkar (`yerel/ci_al.py`, python3 -I), win11 günlüğünde ekran görüntülerine bak, kullanıcıya
-  `Relios-Ara-1.0.1.exe` ver, bulguları kısaca anlat. 1.0.1 için main + yayın onayı soruldu (22:07 ve 22:58), yanıt yok: onaysız main'e dokunma.
+**2fb8a1b'nin CI'ı (50146003201): iki Windows'ta yeşil.** win11 ilk denemede (birim 195 + 195, dizin 58, pencere 65, açılış). win10
+iki kez yalnızca soğuk tam taramanın yavaşlığından düştü (1.174 ve 532 öğe/sn; tarama bitmeyince pencere denetimi de soğuk diskle
+kaldı). Ayırmak için aynı saatte main'de (1.0.0 kodu) kıyas koşusu 50154868189: win10 yeşil (2.488 öğe/sn). Tarama koduna 1.0.1'de
+dokunulmadığı git diff ile görüldü; win10 işi üçüncü kez çalıştırıldı (deneme 3): **yeşil**, soğuk tarama 1.842.221 öğe 579,8 sn
+(3.177 öğe/sn, kıyastan hızlı): yavaşlık makinedendi. Deneme 3: birim 195 + 195, dizin 58, pencere 65 (liste kaydırma 206.144 sonuçla
+"satır seçili"), açılış tamam (pencere 386 ms, ilk tarama + kayıt 21 sn, bellek 484 MB, boşta 20 sn'de 1,22 sn işlemci, kapatıp hemen
+açınca 321 ms). Exe 300.032 bayt, SHA-256 `62a89af9044bb86d8a02d017957a15f526e5fd29d9324b19c0107438e637ce8d`.
+
+**Yayın (18 Aralık 01:00):** kullanıcı 17 Aralık 23:08'de onay verdi ("oany veriyom": denetimler yeşilse main 1.0.1). main bu notun
+commit'ine taşındı (27fa4bb'den ileri sarma; önce 2fb8a1b'ye itildi, bu yüzden main'de 2fb8a1b için bir CI koşusu daha başladı: 50167762468,
+sonucu görülmedi, aynı kod). 1.0.0 yayını hiç açılmadı (etiket yok); kullanıcıya `Relios-Ara-1.0.1.exe` ve sürüm notu
+verildi, yayını kendisi açacak: etiket `v1.0.1`, hedef `main`, başlık "Relios Ara 1.0.1". **Bekleyen iş yok.** Sonraki değişiklikler
+sürüm kuralıyla (düzeltme 1.0.2, özellik 1.1.0; özellikten önce sor), dal `surum-<sürüm>`.
 
 ## DEVİR (17 Aralık 2026, 04:50): önce bunu, sonra aşağıdaki 22:05'i oku
 17 Aralık 01:06 kullanıcı: "başka var mı fikrin, kesin işimize yarar dediğin". Üç öneri sunuldu; 04:25: **"hepsini ekle"**. Yayın onayı
