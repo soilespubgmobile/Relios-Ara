@@ -15,7 +15,7 @@ internal static class Kabuk
     /// <summary>Uzantının küçük simgesi (klasör için "|klasor"). Alınamazsa null.</summary>
     public static ImageSource? Simge(string ad, bool klasor)
     {
-        var anahtar = klasor ? "|klasor" : (Path.GetExtension(ad) is { Length: > 0 } u ? u : "|dosya");
+        var anahtar = klasor ? "|klasor" : (Tarayici.Uzanti(ad) is { Length: > 0 } u ? u : "|dosya"); // Path.GetExtension yasak karakterli adda hata verir
         if (Simgeler.TryGetValue(anahtar, out var s))
         {
             return s;
@@ -55,10 +55,18 @@ internal static class Kabuk
     }
 
     /// <summary>Dosyayı (ya da klasörü) Windows'ta varsayılan programıyla açar.</summary>
+    /// <summary>Adında Windows'un yasakladığı karakter olan öğe (ör. Linux'ta NTFS diske yazılmış): Windows programları onu açamaz.</summary>
+    internal const string YasakKarakter = "Bu öğenin adında Windows'un desteklemediği bir karakter var (\", <, >, | ya da denetim karakteri): Windows programları onu açamaz.";
+
     public static string? Ac(string yol)
     {
         try
         {
+            if (yol.IndexOfAny(Path.GetInvalidPathChars()) >= 0)
+            {
+                return YasakKarakter;
+            }
+
             if (!File.Exists(yol) && !Directory.Exists(yol))
             {
                 return "Bu öğe artık yok (taşınmış ya da silinmiş olabilir).";
@@ -67,7 +75,7 @@ internal static class Kabuk
             using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(yol) { UseShellExecute = true });
             return null;
         }
-        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException or ArgumentException or NotSupportedException)
         {
             Gunluk.Hata("Açma", ex);
             return "Açılamadı: " + ex.Message;
@@ -85,7 +93,7 @@ internal static class Kabuk
             {
                 arg = "/select,\"" + yol + "\"";
             }
-            else if (Path.GetDirectoryName(yol) is { } ust && Directory.Exists(ust))
+            else if (Tarayici.Ust(yol) is { } ust && Directory.Exists(ust)) // adı yasak karakterliyse de bulunduğu klasör açılır
             {
                 arg = "\"" + ust + "\"";
             }
@@ -97,7 +105,7 @@ internal static class Kabuk
             using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(gezgin, arg) { UseShellExecute = false });
             return null;
         }
-        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException or ArgumentException or NotSupportedException)
         {
             Gunluk.Hata("Klasörde göster", ex);
             return "Gezgin açılamadı: " + ex.Message;

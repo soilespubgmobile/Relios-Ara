@@ -464,7 +464,7 @@ internal sealed class Merkez : IDisposable
             return;
         }
 
-        var klasor = Path.GetDirectoryName(yol);
+        var klasor = Tarayici.Ust(yol); // yasak karakterli adda da (Path.GetDirectoryName hata verirdi)
         if (string.IsNullOrEmpty(klasor))
         {
             return;
@@ -587,7 +587,7 @@ internal sealed class Merkez : IDisposable
             }
 
             // Dizinde olmayan (yeni) klasör: en yakın bilinen üst klasör yenilenir (yeni klasör orada eklenir).
-            var ust = Path.GetDirectoryName(yol.TrimEnd('\\'));
+            var ust = Tarayici.Ust(yol.TrimEnd('\\'));
             return !string.IsNullOrEmpty(ust) && ust!.Length < yol.Length && KlasoruYenile(d, ust, liste);
         }
 

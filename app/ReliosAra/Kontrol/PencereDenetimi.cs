@@ -350,6 +350,35 @@ internal static partial class Denetimler
         File.Delete(Path.Combine(klasor, "radeneme canlı dosya.txt"));
         r.Dogru(await Bekle(() => w.Sonuclar.Count == 0, 15000), "canlı: silinen dosya sonuçlardan çıktı");
 
+        // Windows'un yasakladığı karakterli ad (ör. Linux'ta NTFS diske yazılmış "a|b.txt"; Windows'ta oluşturulamadığı için dizine doğrudan
+        // eklenir): sonuç satırı hata vermeden gösterilir (eskiden simgesi alınırken .NET Framework hata veriyordu, liste çizilemiyordu),
+        // açılmak istenince anlaşılır ileti.
+        var tuhafAd = "ratuhaf|ad \"x\" \u0001.txt";
+        var deneyKlasoru = m.Dizin.Bul(klasor);
+        if (deneyKlasoru >= 0)
+        {
+            m.Dizin.Ekle(deneyKlasoru, tuhafAd, false, 4321, DateTime.UtcNow.ToFileTimeUtc(), 0x80);
+        }
+
+        string tuhafSatir;
+        string? tuhafAcma = null;
+        try
+        {
+            await YazAsync(w, "ratuhaf");
+            tuhafSatir = w.Sonuclar.Count == 1 ? w.Sonuclar.Satir(0).Ad : "sonuç sayısı " + w.Sonuclar.Count.ToString(CultureInfo.InvariantCulture);
+            w.Liste.SelectedIndex = 0;
+            w.Liste.UpdateLayout();
+            tuhafAcma = w.Sonuclar.Count == 1 ? Kabuk.Ac(w.Sonuclar.Satir(0).Yol) : null;
+        }
+        catch (Exception ex)
+        {
+            tuhafSatir = ex.GetType().Name + ": " + ex.Message;
+        }
+
+        r.Dogru(deneyKlasoru >= 0 && tuhafSatir == tuhafAd, "yasak karakterli ad sonuçlarda hata vermeden gösteriliyor (" + tuhafSatir.Replace('\u0001', '?') + ")");
+        r.Esit(tuhafAcma, Kabuk.YasakKarakter, "yasak karakterli ad: açılmak istenince anlaşılır ileti");
+        await YazAsync(w, "");
+
         // Kayıtlı dizinle açılış: diskler taranmadan hemen aranabilir. Arkadaki denetim sürerken durum yazısı dizinin öğe sayısını ve
         // denetimin yüzdesini gösterir (sıfırdan sayan sayaç yok); denetim bitip yeni dizin devreye girince seçili satır aynı dosyada kalır.
         var ks = Stopwatch.StartNew();

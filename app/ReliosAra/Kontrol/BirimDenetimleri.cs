@@ -22,6 +22,41 @@ internal static class BirimDenetimleri
         SuzgecVeKopyaDenetimi(r);
         CanliYenilemeDenetimi(r);
         EszamanliDenetim(r);
+        YolDenetimi(r);
+    }
+
+    /// <summary>
+    /// Üst klasör ve uzantı (Path işlevleriyle aynı sonuç). Windows'un yasakladığı karakterli adda (", &lt;, &gt;, |, denetim karakteri;
+    /// ör. Linux'ta NTFS diske yazılmış) da hata vermez: .NET Framework'ün Path işlevleri böyle adda hata veriyordu (sonuç satırının
+    /// simgesi alınamıyor, liste çizilemiyordu; canlı güncelleme her bildirimde bütün diskleri yeniden taratıyordu).
+    /// </summary>
+    private static void YolDenetimi(Rapor r)
+    {
+        static string Goster(string s) => new(s.Select(c => c < 32 ? '?' : c).ToArray());
+        foreach (var (yol, ust) in new (string, string?)[]
+        {
+            (@"C:\a\b.txt", @"C:\a"), (@"C:\a", @"C:\"), (@"C:\", null), (@"C:\Kullanıcılar\Çağrı\x y.mp4", @"C:\Kullanıcılar\Çağrı"),
+            (@"C:\a\b\", @"C:\a\b"), (@"D:\Yedek\a|b.txt", @"D:\Yedek"), ("C:\\x\\a\u0001b", @"C:\x"), ("C:\\x\\\"q\".doc", @"C:\x"),
+            (@"E:\<k>\a.txt", @"E:\<k>"), (@"E:\a>b", @"E:\"),
+        })
+        {
+            string? gelen;
+            try
+            {
+                gelen = Tarayici.Ust(yol);
+            }
+            catch (Exception ex)
+            {
+                gelen = ex.GetType().Name;
+            }
+
+            r.Esit(gelen, ust, "üst klasör: " + Goster(yol));
+        }
+
+        foreach (var (ad, uzanti) in new[] { ("a.txt", ".txt"), ("a.b.MP4", ".MP4"), ("adsız", ""), ("a.", ""), (".gitignore", ".gitignore"), ("a|b.txt", ".txt"), ("x\u0001.jpg", ".jpg"), ("\"q\"", "") })
+        {
+            r.Esit(Tarayici.Uzanti(ad), uzanti, "uzantı: " + Goster(ad));
+        }
     }
 
     /// <summary>

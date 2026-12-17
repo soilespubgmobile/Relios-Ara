@@ -12,6 +12,21 @@ Kullanıcıyla her zaman Türkçe konuş. Kısa ve doğrudan ol. Depo herkese a�
 - GitHub koşusunu canlı izleme; ~30 dk sonra bak.
 - Arka planda sürekli çalışan bir şey olmayacak: program kapanınca hiçbir şey çalışmaz (hizmet, görev, başlangıç kaydı yok).
 
+## DEVİR (18 Aralık 2026, 03:10): Ara 1.0.2, dal `surum-1.0.2`; önce bunu, sonra aşağıdaki 22:30'u oku
+01:32 kullanıcı: "titizlikle incele hata var mı"; hangisi diye sorulunca "İkisi de" (Kırp 1.0.1 ayrı: Kırp notu). Ara'da ikinci inceleme:
+1.0.1'in değişiklikleri yeniden okundu (sorun yok: `Kayit.Anlik`'in paylaştığı dizilerde yalnızca yeni öğeler yazılır, `Sil(ust, cocuklar)`,
+`UzunAd` özyinelemesi sonlanır, `SonucSatiri.Equals`), ayrıca Program (tek pencere), Kabuk, Parca, Kutu. Düzeltme 1.0.2 (sürüm kuralı);
+dal `surum-1.0.2` (main'den). **main'e ve yayına kullanıcı onaylamadan dokunma.**
+1. **Windows'un yasakladığı karakterli adlar** (", <, >, |, denetim karakteri; ör. Linux'ta NTFS diske yazılmış "a|b.txt"; tarama
+   bunları dizine alır, çünkü Windows'un listesi verir): .NET Framework'ün Path işlevleri böyle adda hata veriyor.
+   (a) Sonuç satırı oluşturulurken simge için `Path.GetExtension` (`Kabuk.Simge`): liste çizilemiyor, her çizimde "beklenmedik hata"
+   kutusu (Son değişenler / Yer kaplayanlarda aramadan da çıkabilir). (b) Canlı güncellemede `Path.GetDirectoryName` (`BildirIc`,
+   `KlasoruYenile`): her bildirimde hata, ardından bütün disklerin yeniden taranması. (c) "Klasörde göster"de yakalanmayan hata.
+   Şimdi `Tarayici.Ust` (önce Path.GetDirectoryName; hata verirse elle) ve `Tarayici.Uzanti` (elle); "Aç" anlaşılır ileti verir
+   (`Kabuk.YasakKarakter`), "Klasörde göster" bulunduğu klasörü açar. Denetimler: birimde `YolDenetimi`; pencerede böyle bir öğe
+   dizine doğrudan eklenir (Windows'ta böyle dosya oluşturulamaz): satır hatasız gösteriliyor, açılınca o ileti.
+- Yerelde: tip denetimi geçti; birim (Linux) hepsi tamam. **GitHub sonucu GÖRÜLMEDİ.**
+
 ## DEVİR (17 Aralık 2026, 22:30; 18 Aralık 01:00 yayımlandı): 1.0.1, dal `surum-1.0.1`; önce bunu, sonra aşağıdaki 04:50'yi oku
 21:42 kullanıcı: "ARA KAPSAMLI İNCELE HATA VAR MI?". 1.0.0'ın yayınını kullanıcı henüz açmamıştı (etiket / yayın yoktu). Bütün program kodu
 satır satır okundu. Düzeltmeler 1.0.1 (sürüm kuralı); yeni çalışma dalı `surum-1.0.1` (main'den; iş akışı artık `surum-*` dallarında da

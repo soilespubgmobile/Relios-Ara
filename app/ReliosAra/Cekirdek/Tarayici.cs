@@ -112,6 +112,41 @@ internal static class Tarayici
     }
 
     /// <summary>
+    /// Yolun üst klasörü, Path.GetDirectoryName gibi ("C:\a\b" → "C:\a", "C:\a" → "C:\", "C:\" → null). Adında Windows'un yasakladığı
+    /// karakter (", &lt;, &gt;, |, denetim karakteri) olan öğede de çalışır: böyle adlar diskte olabilir (ör. Linux'ta NTFS diske yazılmış
+    /// "a|b.txt") ve .NET Framework'ün Path işlevleri onlarda hata verir (canlı güncelleme her seferinde bütün diskleri yeniden taratıyordu).
+    /// </summary>
+    internal static string? Ust(string yol)
+    {
+        if (Path.DirectorySeparatorChar == '\\')
+        {
+            try
+            {
+                return Path.GetDirectoryName(yol);
+            }
+            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+            {
+                // aşağıda elle
+            }
+        }
+
+        var k = yol.LastIndexOf('\\');
+        if (k < 0 || (yol.Length == 3 && yol[1] == ':' && k == 2))
+        {
+            return null;
+        }
+
+        return k == 2 && yol[1] == ':' ? yol.Substring(0, 3) : yol.Substring(0, k);
+    }
+
+    /// <summary>Adın uzantısı (".jpg"; yoksa ""), Path.GetExtension gibi; yasak karakterli adda da hata vermez (bkz. <see cref="Ust"/>).</summary>
+    internal static string Uzanti(string ad)
+    {
+        var n = ad.LastIndexOf('.');
+        return n >= 0 && n < ad.Length - 1 && ad.IndexOf('\\', n) < 0 && ad.IndexOf('/', n) < 0 ? ad.Substring(n) : "";
+    }
+
+    /// <summary>
     /// Kısa (8.3) ad içeren yolun uzun adlı hâli ("C:\Users\KULLAN~1\Belgeler" → "C:\Users\Kullanıcı\Belgeler"). Windows'un değişiklik
     /// bildirimi, değişikliği yapan program kısa adı kullandıysa yolu kısa adla verir; dizinde ise uzun adlar var. Yol yoksa ya da kısa ad
     /// yoksa null.
