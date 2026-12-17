@@ -41,6 +41,14 @@ tamam. Exe 291.840 bayt, SHA-256 `8ef4a136…218026ec2` (kullanıcıya VERİLMED
 **Düzeltme (bu commit):** sonuç ikinci satırda, seçili yolun yerinde (`KopyaYazisi`; yol ve yazının tamamı ipucunda; `_secimYazi` artık "…"
 ile kısalır); seçim gruptan çıkınca süren karşılaştırma bırakılır. Tip denetiminden geçti; GitHub sonucu GÖRÜLMEDİ.
 
+**0d5479b:** ilk koşusu (49959018872) iki iş de ~90 dk GitHub sırasında kalıp hiç başlamadığı için iptal edildi, yeniden başlatıldı
+(49971211087, workflow_dispatch): win11 yeşil, **win10'da 1 hata:** "kopyalar: içerik karşılaştırması ()": satır boş kaldı. **Gerçek yarış:**
+canlı yenileme, aramanın BAŞLADIĞI andaki seçimi koruyordu; yenileme sürerken yapılan seçim, yenileme bitince siliniyordu (bütün
+görünümlerde). 0d5479b'de seçim boşalınca karşılaştırma da iptal edildiği için satır boş kaldı (büyük dosyalarda her canlı yenileme
+karşılaştırmayı baştan başlatırdı). **Düzeltme (bu commit):** korunacak seçim sonuç gelince o anki seçimden alınır (`Ara` devamında);
+kopyalarda seçim boşalınca karşılaştırma sürer, sonucu yalnızca seçili grubun altına yazılır (`_seciliGrup`). Pencere denetimine yenileme
+sürerken seçim eklendi. Tip denetiminden geçti; GitHub sonucu GÖRÜLMEDİ.
+
 **Yayın:** kullanıcı 04:42'de Kırp ve Ara için main + 1.0.0 onayı verdi (Kırp notu). GitHub yayınını bu oturum açamıyor (403); kullanıcı
 açıyor. **Yapılacaklar:** (1) bu commit'in CI'ı yeşilse: exe'yi win10 günlüğünden çıkar (koşu sürerken `gh run view --log` vermez:
 `gh api repos/soilespubgmobile/Relios-Ara/actions/jobs/<iş>/logs`), ekran görüntüleri yalnızca win11 işinin günlüğünde; `11-kopyalar`a bak.

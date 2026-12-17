@@ -294,8 +294,14 @@ internal static partial class Denetimler
         await YazAsync(w, "rakopya");
         r.Esit(string.Join("|", Adlar(w)), "rakopya ortak.bin|rakopya ortak.bin|rakopya ortak.bin", "kopyalar: aynı ad ve boyuttaki üç dosya (" + w.SonucMetni + ")");
         r.Dogru(w.SonucMetni.StartsWith("1 kopya grubu · fazladan ", StringComparison.Ordinal), "kopyalar: özet (" + w.SonucMetni + ")");
+        // Canlı yenileme sürerken seçilen satır, yenileme bitince de seçili kalır (eskiden seçim siliniyordu); karşılaştırma yarıda bırakılmaz.
+        w.Ara(canli: true);
         w.Liste.SelectedIndex = 0;
+        await w.SonArama;
         await Task.Delay(100);
+        r.Dogru(w.Liste.SelectedItem is SonucSatiri { Ad: "rakopya ortak.bin" }, "kopyalar: yenileme sürerken yapılan seçim korunuyor");
+        w.Ara(canli: true);
+        await w.SonArama;
         await w.KopyaKarsilastirma;
         r.Dogru(await Bekle(() => w.KopyaMetni.EndsWith("içerikleri farklı (aynı olanlar: 2 dosya).", StringComparison.Ordinal), 30000),
             "kopyalar: içerik karşılaştırması (" + w.KopyaMetni + ")");

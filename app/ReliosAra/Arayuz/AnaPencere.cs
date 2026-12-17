@@ -74,6 +74,7 @@ internal sealed class AnaPencere : Window
     private Dictionary<int, int> _grupNo = new();
     private CancellationTokenSource? _karsilastirmaIptal;
     private string? _karsilastirilan;
+    private string? _seciliGrup;
 
     public AnaPencere(Merkez merkez)
     {
@@ -585,6 +586,7 @@ internal sealed class AnaPencere : Window
         _filtreSatiri.Visibility = g == Gorunum.Ara ? Visibility.Visible : Visibility.Collapsed;
         _karsilastirmaIptal?.Cancel();
         _karsilastirilan = null;
+        _seciliGrup = null;
         // Son değişenler ve kopyalar yalnızca dosyaları gösterir: "Klasör" seçeneği gizlenir.
         var yalnizDosya = g is Gorunum.SonDegisenler or Gorunum.Kopyalar;
         _turKlasor.Visibility = yalnizDosya ? Visibility.Collapsed : Visibility.Visible;
@@ -663,13 +665,6 @@ internal sealed class AnaPencere : Window
         var boyutSiniri = _boyutSiniri;
         var sistemGoster = _sistemGoster;
         var ilkTarama = !_merkez.Hazir;
-        // Canlı yenilemede seçim aynı öğede kalır. Dizin yenisiyle değiştiyse (tarama bitti) öğe numaraları da değişmiştir: seçili öğe
-        // yeni dizinde yoluyla bulunur (eski numarayla aranırsa seçim başka bir dosyaya kayabilirdi).
-        var seciliNo = -1;
-        if (canli && Secili is { } sec)
-        {
-            seciliNo = ReferenceEquals(d, _sonuclar.Dizin) ? sec.No : d.Bul(sec.Yol);
-        }
         if (gorunum == Gorunum.Ara && new Sorgu(metin, tur).Bos && tur == 255 && tarih == 0 && boyutSiniri == 0)
         {
             _sonuclar.Ayarla(d, Array.Empty<int>());
@@ -787,6 +782,14 @@ internal sealed class AnaPencere : Window
             }
 
             var sonuc = t.Result.Sonuc;
+            // Canlı yenilemede seçim aynı öğede kalır: aramanın başladığı andaki değil şimdiki seçim (arama sürerken seçilmiş olabilir).
+            // Dizin yenisiyle değiştiyse (tarama bitti) öğe numaraları da değişmiştir: seçili öğe yeni dizinde yoluyla bulunur.
+            var seciliNo = -1;
+            if (canli && Secili is { } sec)
+            {
+                seciliNo = ReferenceEquals(d, _sonuclar.Dizin) ? sec.No : d.Bul(sec.Yol);
+            }
+
             _sonAramaSuresi = saat.Elapsed;
             _gizliSistem = t.Result.Gizli;
             _gruplar = t.Result.Gruplar;
@@ -943,9 +946,8 @@ internal sealed class AnaPencere : Window
     {
         if (s is null || !_grupNo.TryGetValue(s.No, out var g) || g >= _gruplar.Count || _sonuclar.Dizin is not { } d)
         {
-            // Seçim gruptan çıktı: süren karşılaştırma bırakılır (sonucu başka bir satırın altına yazılmasın).
-            _karsilastirmaIptal?.Cancel();
-            _karsilastirilan = null;
+            // Seçim yok (liste yenilenirken bir an da boşalır): süren karşılaştırma sürer, sonucu yalnızca önbelleğe girer.
+            _seciliGrup = null;
             return;
         }
 
@@ -953,6 +955,7 @@ internal sealed class AnaPencere : Window
         var yollar = grup.Select(i => d.Yol(i)).ToArray();
         var anahtar = string.Join("\n", yollar) + "\n" + string.Join(",", grup.Select(i => d.Boyut[i].ToString(CultureInfo.InvariantCulture) + "@" + d.Zaman[i].ToString(CultureInfo.InvariantCulture)));
         var bas = "Seçili grup, " + Bicim.Sayi(grup.Length) + " dosya: ";
+        _seciliGrup = anahtar;
         if (_karsilastirmalar.TryGetValue(anahtar, out var bilinen))
         {
             KopyaYazisi(bas + Kopyalar.Yazi(bilinen));
@@ -979,7 +982,7 @@ internal sealed class AnaPencere : Window
                 son = yuzde;
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
-                    if (!cts.IsCancellationRequested)
+                    if (!cts.IsCancellationRequested && _seciliGrup == anahtar)
                     {
                         KopyaYazisi(bas + "içerikler karşılaştırılıyor… %" + yuzde.ToString(CultureInfo.InvariantCulture));
                     }
@@ -997,12 +1000,19 @@ internal sealed class AnaPencere : Window
             if (t.IsFaulted)
             {
                 Gunluk.Hata("Kopya karşılaştırma", t.Exception!.GetBaseException());
-                KopyaYazisi(bas + "karşılaştırılamadı.");
+                if (_seciliGrup == anahtar)
+                {
+                    KopyaYazisi(bas + "karşılaştırılamadı.");
+                }
+
                 return;
             }
 
             _karsilastirmalar[anahtar] = t.Result;
-            KopyaYazisi(bas + Kopyalar.Yazi(t.Result));
+            if (_seciliGrup == anahtar)
+            {
+                KopyaYazisi(bas + Kopyalar.Yazi(t.Result));
+            }
         }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.FromCurrentSynchronizationContext());
     }
 
