@@ -116,12 +116,18 @@ internal static class Siralayici
         }
     }
 
-    private static readonly string[] Gurultu =
+    /// <summary>
+    /// Diskin kökündeki Windows ve program klasörleri (katlanmış adlarıyla). Yalnızca kökte sayılır: kullanıcının kendi "Belgeler\Intel",
+    /// "Yedek\Windows" gibi klasörleri sistem klasörü değildir.
+    /// </summary>
+    private static readonly HashSet<string> KokGurultu = new(StringComparer.Ordinal)
     {
-        "\\windows\\", "\\programdata\\", "\\program files\\", "\\program files (x86)\\", "\\appdata\\", "\\$recycle.bin\\", "\\msocache\\",
-        "\\system volume information\\", "\\node_modules\\", "\\recovery\\", "\\$windows.~bt\\", "\\$windows.~ws\\", "\\windows.old\\",
-        "\\perflogs\\", "\\intel\\", "\\amd\\", "\\nvidia\\",
+        "windows", "programdata", "program files", "program files (x86)", "$recycle.bin", "msocache", "system volume information", "recovery",
+        "$windows.~bt", "$windows.~ws", "windows.old", "perflogs", "intel", "amd", "nvidia",
     };
+
+    /// <summary>Her yerde: programların kullanıcı klasörü (AppData) ve geliştirme araçlarının paketleri (node_modules).</summary>
+    private static readonly string[] Gurultu = { "\\appdata\\", "\\node_modules\\" };
 
     /// <summary>
     /// Son değişenler: Windows'un ve programların kendi dosyaları (gizli / sistem, Windows, Program Files, AppData, gizli ya da noktayla
@@ -150,8 +156,8 @@ internal static class Siralayici
     }
 
     /// <summary>
-    /// Windows'un ya da programların kendi dosyası mı: gizli / sistem öğe, gizli bir klasörün içinde ya da Windows, Program Files, AppData
-    /// gibi klasörlerde ya da noktayla başlayan bir klasörde. <paramref name="onbellek"/>: klasör başına sonuç (aynı işte paylaşılır).
+    /// Windows'un ya da programların kendi dosyası mı: gizli / sistem öğe, gizli bir klasörün içinde, diskin kökündeki Windows, Program Files
+    /// gibi bir klasörde, AppData'da ya da noktayla başlayan bir klasörde. <paramref name="onbellek"/>: klasör başına sonuç (aynı işte paylaşılır).
     /// </summary>
     internal static bool Sistem(Dizin d, int i, Dictionary<int, bool> onbellek)
     {
@@ -167,8 +173,9 @@ internal static class Siralayici
             gurultu = Gurultu.Any(g => y.IndexOf(g, StringComparison.Ordinal) >= 0) || y.IndexOf("\\.", StringComparison.Ordinal) >= 0;
             for (var k = u; !gurultu && k >= 0; k = d.Ust[k])
             {
-                // Gizli bir klasörün içindeyse de.
-                gurultu = (d.Bayrak[k] & Dizin.BayrakGizli) != 0;
+                // Gizli bir klasörün içindeyse ya da diskin kökündeki bir Windows / program klasöründeyse de.
+                var ust = d.Ust[k];
+                gurultu = (d.Bayrak[k] & Dizin.BayrakGizli) != 0 || (ust >= 0 && d.Ust[ust] < 0 && KokGurultu.Contains(d.KatAd(k)));
             }
 
             onbellek[u] = gurultu;

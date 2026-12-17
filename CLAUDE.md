@@ -12,6 +12,44 @@ Kullanıcıyla her zaman Türkçe konuş. Kısa ve doğrudan ol. Depo herkese a�
 - GitHub koşusunu canlı izleme; ~30 dk sonra bak.
 - Arka planda sürekli çalışan bir şey olmayacak: program kapanınca hiçbir şey çalışmaz (hizmet, görev, başlangıç kaydı yok).
 
+## DEVİR (17 Aralık 2026, 22:30): 1.0.1, dal `surum-1.0.1`; önce bunu, sonra aşağıdaki 04:50'yi oku
+21:42 kullanıcı: "ARA KAPSAMLI İNCELE HATA VAR MI?". 1.0.0'ın yayınını kullanıcı henüz açmamıştı (etiket / yayın yoktu). Bütün program kodu
+satır satır okundu. Düzeltmeler 1.0.1 (sürüm kuralı); yeni çalışma dalı `surum-1.0.1` (main'den; iş akışı artık `surum-*` dallarında da
+çalışır). **main'e dokunulmadı; 1.0.1'in main'i ve yayını için kullanıcının onayı gerekir.**
+
+**Bu commit: tip denetimi ve Linux'ta 172 / 172 (`yerel/harness`). GitHub sonucu GÖRÜLMEDİ.**
+1. **Her tarama bitiminde pencere donabiliyordu (gerçek hata):** tarama bitince dizin kaydedilir; `Kayit.Kaydet` dizinin kilidini sıkıştırma
+   boyunca (1-4 sn) tutuyordu. Bir satır seçiliyken canlı yenileme seçili öğeyi yeni dizinde arar (`AnaPencere.Ara` → `d.Bul` →
+   `CocuklariAl`, kilit): pencere kayıt bitene kadar donuyordu (açılıştaki denetim, F5, taşan bildirim). Şimdi kilitte yalnızca o anki hâl
+   alınır (`Kayit.Anlik`: boyut, zaman, bayrak, kökler kopyalanır; üst, ad dizileri paylaşılır: eklenen öğenin üstü ve adı hiç değişmez),
+   yazma kilitsiz. Birim denetimi: 600 bin öğelik kayıt sürerken en uzun bekleme 6 ms (eski kodla 571 ms, denetim düşüyor), kayıt tutarlı.
+2. **Sistem dosyası kuralı fazla genişti:** Windows, Program Files, Intel, AMD, NVIDIA, Recovery, PerfLogs… adları yolun HERHANGİ bir yerinde
+   aranıyordu: kullanıcının "Belgeler\Intel", "Yedek\Windows" klasöründeki dosyalar aramada gizli, son değişenlerde yoktu. Şimdi bunlar
+   yalnızca diskin kökünde (`Siralayici.KokGurultu`, öğenin üst zincirinde kökün çocuğu); AppData, node_modules, noktalı ve gizli klasör
+   her yerde (değişmedi).
+3. **Kısa (8.3) adla gelen bildirim:** Windows değişikliği, yapan program kısa adı kullandıysa kısa adla bildirir (ör. kullanıcı adı 8
+   karakterden uzunsa `%TEMP%` "KULLAN~1" olur). `KlasoruYenile` dizinde bulamayınca en yakın uzun adlı üst klasörü yeniliyor, değişiklik
+   dizine girmiyordu (silinen büyük geçici dosya yer kaplayanlarda kalıyordu). Şimdi önce uzun adı alınır (`Tarayici.UzunAd`,
+   GetLongPathNameW; yalnızca yolda "~" varsa). Dizin denetimi: klasörün kısa adıyla `KlasoruYenile` (diskte 8.3 yoksa atlanır).
+4. **Çok kaydırınca seçili satırın vurgusu kayboluyordu:** satır önbelleği (2000) boşalınca satırlar yeni nesne oluyordu; liste seçili
+   satırı tanımıyor, Enter görünmeyen seçimi açıyordu. `SonucSatiri.Equals` (kuşak + sıra + öğe), `SonucListesi.IndexOf` önbelleksiz.
+   Pencere denetimi: ".dll" (sistem dosyaları açık), 2500 satır, sona ve başa kaydırma, 0. satır seçili mi.
+5. **Kayıt okunurken F5 / taşan bildirim:** tarama başlıyordu; okunan kayıt tarama sürerken devreye giriyor, yarım kayıt ise sürdürülmeden
+   bellekte kalıyordu. `TaraAsync` artık `Yukleniyor` iken başlamaz (okuma bitince zaten başlar). Dizin denetiminin "yarım" bölümüne
+   okuma sırasında `TaraAsync` eklendi (eski kodla "kaldığı yerden sürdü" düşer).
+6. Küçükler: `Merkez.Dispose` ikinci kez çağrılınca (program sonunda `using`) yeniden beklemez; kopya karşılaştırmasında parça en az 4 KB
+   (binlerce dosyalık grupta toplam 32 MB'ı aşmasın; eskiden dosya başına en az 64 KB); kopyalar özetinde sıralama boyuta göre değilse
+   "en büyük N grup" yerine "ilk N grup gösteriliyor".
+- İncelenip sorun bulunmayanlar: arama (kilitsiz okuma, dizilerin büyümesi, joker, uzantı, klasör ipucu), tarama ve yarım kayıt, canlı
+  güncelleme (taşma, tarama sırasında gelenler), kayıt biçimi, tek pencere, açma / klasörde gösterme / pano / sürükleme, tarih ve boyut
+  süzgeci, kopya grupları ve karşılaştırma iptali.
+- Bilinen, düzeltilmedi (kullanıcıya söylenmedi, düşük önem): öznitelik değişikliği (gizle / göster) açıkken dizine yansımaz (bildirimde
+  öznitelik yok; açılıştaki denetimde düzelir); bir klasördeki on binlerce dosya tek tek silinince `Dizin.Sil` her biri için üst listeden
+  doğrusal çıkarır (saniyeler süren arka plan işi); yer kaplayanlar dosya görünümünde pagefile.sys gibi sistem dosyaları da çıkar (tasarım).
+- **Yapılacaklar:** (1) CI'a ~30 dk sonra bak (`gh api repos/soilespubgmobile/Relios-Ara/actions/runs?branch=surum-1.0.1`). (2) Yeşilse exe'yi
+  win10 günlüğünden çıkar (`yerel/ci_al.py`, python3 -I), win11 günlüğünde ekran görüntülerine bak, kullanıcıya `Relios-Ara-1.0.1.exe` ver,
+  bulguları kısaca anlat, 1.0.1 için main + yayın onayını sor (1.0.0 yayını açılmadıysa doğrudan 1.0.1 açılabilir).
+
 ## DEVİR (17 Aralık 2026, 04:50): önce bunu, sonra aşağıdaki 22:05'i oku
 17 Aralık 01:06 kullanıcı: "başka var mı fikrin, kesin işimize yarar dediğin". Üç öneri sunuldu; 04:25: **"hepsini ekle"**. Yayın onayı
 (Kırp + Ara, main + 1.0.0) hâlâ yok; yayından önce eklendiği için 1.0.0'a girer (kullanıcıya böyle söylendi).

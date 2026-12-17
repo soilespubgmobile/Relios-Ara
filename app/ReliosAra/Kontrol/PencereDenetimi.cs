@@ -262,6 +262,33 @@ internal static partial class Denetimler
         await w.SonArama;
         r.Esit(string.Join("|", Adlar(w)), "rasistem dosya.txt", "sistem: istenince gösteriliyor");
         r.Esit(w.SistemMetni, "sistem dosyaları gösteriliyor · gizle", "sistem: düğme yazısı");
+
+        // Çok kaydırınca satır önbelleği boşalır, satırlar yeniden oluşturulur: seçili satır yine seçili görünmeli (eskiden vurgu kayboluyor,
+        // Enter ise görünmeyen seçimi açıyordu).
+        await YazAsync(w, ".dll");
+        if (w.Sonuclar.Count > 2600)
+        {
+            w.Liste.SelectedIndex = 0;
+            var secili = w.Liste.SelectedItem;
+            for (var i = 1; i <= 2500; i++)
+            {
+                _ = w.Sonuclar.Satir(i);
+            }
+
+            w.Liste.ScrollIntoView(w.Sonuclar.Satir(w.Sonuclar.Count - 1));
+            w.Liste.UpdateLayout();
+            w.Liste.ScrollIntoView(w.Sonuclar.Satir(0));
+            w.Liste.UpdateLayout();
+            var kap = w.Liste.ItemContainerGenerator.ContainerFromIndex(0) as System.Windows.Controls.ListBoxItem;
+            r.Dogru(!ReferenceEquals(w.Sonuclar.Satir(0), secili) && w.Sonuclar.IndexOf(secili) == 0 && kap is { IsSelected: true },
+                "liste: çok kaydırınca (satırlar yeniden oluşunca) seçili satır seçili kalıyor (" + Bicim.Sayi(w.Sonuclar.Count) + " sonuç, satır " +
+                (kap is null ? "oluşmadı" : kap.IsSelected ? "seçili" : "seçili değil") + ")");
+        }
+        else
+        {
+            r.Yaz("Liste kaydırma denetimi atlandı: " + Bicim.Sayi(w.Sonuclar.Count) + " sonuç");
+        }
+
         w.SistemDosyalari(false);
         await w.SonArama;
 

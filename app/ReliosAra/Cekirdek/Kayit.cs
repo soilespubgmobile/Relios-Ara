@@ -35,13 +35,16 @@ internal static class Kayit
         var sayi = 0;
         try
         {
+            // Dizinin o anki hâli kilitte, kısa sürede alınır; sıkıştırıp yazmak (saniyeler sürebilir) kilitsiz yapılır. Kilit yazma boyunca
+            // tutulsaydı, kayıt sürerken canlı güncelleme ve dizine dokunan pencere (seçimi yeni dizinde arayan canlı yenileme) beklerdi.
+            Anlik a = null!;
+            d.Kilitli(() => a = new Anlik(d));
             using (var fs = new FileStream(gecici, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 16))
             {
                 using (var gz = new GZipStream(fs, CompressionLevel.Fastest, leaveOpen: true))
                 using (var w = new BinaryWriter(gz, Encoding.UTF8))
                 {
-                    // Yazılırken dizin değişmesin (canlı güncelleme bekler).
-                    d.Kilitli(() => sayi = Yaz(d, w, bekleyen, surum));
+                    sayi = Yaz(a, w, bekleyen, surum);
                 }
 
                 fs.Flush(true);
@@ -86,7 +89,53 @@ internal static class Kayit
         }
     }
 
-    private static int Yaz(Dizin d, BinaryWriter w, int[]? bekleyen, int surum)
+    /// <summary>
+    /// Dizinin kayıt anındaki hâli (yazanlarla aynı kilitte alınır). Değişebilen değerler (boyut, zaman, bayrak, kökler) kopyalanır;
+    /// değişmeyenler paylaşılır: bir öğenin üstü ve adı eklendikten sonra hiç değişmez, diziler büyürken de eskisi o öğeler için doğru kalır.
+    /// </summary>
+    private sealed class Anlik
+    {
+        public Anlik(Dizin d)
+        {
+            Sayi = d.Sayi;
+            Ust = d.Ust;
+            AdBas = d.AdBas;
+            AdUzun = d.AdUzun;
+            Havuz = d.Havuz;
+            Boyut = new long[Sayi];
+            Array.Copy(d.Boyut, Boyut, Sayi);
+            Zaman = new long[Sayi];
+            Array.Copy(d.Zaman, Zaman, Sayi);
+            Bayrak = new byte[Sayi];
+            Array.Copy(d.Bayrak, Bayrak, Sayi);
+            Kokler = d.Kokler.ToArray();
+            OlusturmaUtc = d.OlusturmaUtc;
+        }
+
+        public int Sayi { get; }
+
+        public int[] Ust { get; }
+
+        public int[] AdBas { get; }
+
+        public ushort[] AdUzun { get; }
+
+        public char[] Havuz { get; }
+
+        public long[] Boyut { get; }
+
+        public long[] Zaman { get; }
+
+        public byte[] Bayrak { get; }
+
+        public int[] Kokler { get; }
+
+        public DateTime OlusturmaUtc { get; }
+
+        public string Ad(int i) => new(Havuz, AdBas[i], AdUzun[i]);
+    }
+
+    private static int Yaz(Anlik d, BinaryWriter w, int[]? bekleyen, int surum)
     {
         var n = d.Sayi;
         // Silinmemiş öğeler, sıraları korunarak yeni numaralarla (çocuk hep üstünden sonra kalır).
@@ -94,7 +143,7 @@ internal static class Kayit
         var canli = 0;
         for (var i = 0; i < n; i++)
         {
-            if (d.Silindi(i) || (d.Ust[i] >= 0 && yeni[d.Ust[i]] < 0))
+            if ((d.Bayrak[i] & Dizin.BayrakSilindi) != 0 || (d.Ust[i] >= 0 && yeni[d.Ust[i]] < 0))
             {
                 yeni[i] = -1;
                 continue;
@@ -112,7 +161,7 @@ internal static class Kayit
             w.Write(yarim);
         }
 
-        var kokler = d.Kokler.Where(k => yeni[k] >= 0).ToList();
+        var kokler = d.Kokler.Where(k => k < n && yeni[k] >= 0).ToList();
         w.Write(kokler.Count);
         foreach (var k in kokler)
         {

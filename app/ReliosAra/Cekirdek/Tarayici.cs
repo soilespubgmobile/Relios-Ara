@@ -111,6 +111,36 @@ internal static class Tarayici
         return true;
     }
 
+    /// <summary>
+    /// Kısa (8.3) ad içeren yolun uzun adlı hâli ("C:\Users\KULLAN~1\Belgeler" → "C:\Users\Kullanıcı\Belgeler"). Windows'un değişiklik
+    /// bildirimi, değişikliği yapan program kısa adı kullandıysa yolu kısa adla verir; dizinde ise uzun adlar var. Yol yoksa ya da kısa ad
+    /// yoksa null.
+    /// </summary>
+    internal static string? UzunAd(string yol)
+    {
+        if (Path.DirectorySeparatorChar != '\\' || yol.IndexOf('~') < 0)
+        {
+            return null;
+        }
+
+        try
+        {
+            var sb = new StringBuilder(32768);
+            var n = GetLongPathNameW(UzunYol(yol), sb, sb.Capacity);
+            if (n == 0 || n >= sb.Capacity)
+            {
+                return null;
+            }
+
+            var s = sb.ToString();
+            return s.StartsWith(@"\\?\UNC\", StringComparison.Ordinal) ? @"\\" + s.Substring(8) : s.StartsWith(@"\\?\", StringComparison.Ordinal) ? s.Substring(4) : s;
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>Uzun yollar için "\\?\" öneki (Windows'un 260 karakter sınırı olmasın).</summary>
     public static string UzunYol(string yol) =>
         yol.StartsWith(@"\\?\", StringComparison.Ordinal) ? yol : yol.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + yol.Substring(2) : @"\\?\" + yol;
@@ -225,4 +255,7 @@ internal static class Tarayici
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool FindClose(IntPtr hFindFile);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern int GetLongPathNameW(string lpszShortPath, StringBuilder lpszLongPath, int cchBuffer);
 }

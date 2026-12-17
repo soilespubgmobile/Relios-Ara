@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using ReliosAra.Cekirdek;
 
 namespace ReliosAra.Kontrol;
@@ -410,6 +411,46 @@ internal static class BirimDenetimleri
             Kayit.Kaydet(a.D, s1, null, 1);
             var e = Kayit.Oku(s1);
             r.Dogru(e is not null && e.Bekleyen is null && e.Bul("C:\\Proje\\son.txt") >= 0 && e.Canli == Kayit.Oku(yol)?.Canli, "kayıt: sürüm 1 okunur");
+
+            // Kayıt yazılırken dizin kilitli kalmaz (yalnızca o anki hâli alınırken): eskiden sıkıştırma bitene kadar kilitliydi; canlı güncelleme
+            // ve seçili öğeyi yeni dizinde arayan pencere (her tarama bitiminde) saniyelerce beklerdi. Kayıt sırasında değişen dizin tutarlı yazılır.
+            var buyuk = new Dizin(1 << 20, 1 << 24);
+            var bk = buyuk.Ekle(-1, "C:", true, 0, 0, 0x10);
+            var degisecek = new List<int>();
+            for (var k = 0; k < 600; k++)
+            {
+                var kl = buyuk.Ekle(bk, "klasör " + k.ToString(CultureInfo.InvariantCulture), true, 0, 0, 0x10);
+                for (var j = 0; j < 1000; j++)
+                {
+                    var f = buyuk.Ekle(kl, "dosya numarası " + j.ToString(CultureInfo.InvariantCulture) + ".txt", false, j + 1, j + 1, 0x20);
+                    if (j == 0)
+                    {
+                        degisecek.Add(f);
+                    }
+                }
+            }
+
+            var buyukYol = Path.Combine(klasor, "buyuk.bin");
+            var kayitSaati = Stopwatch.StartNew();
+            var kaydet = Task.Run(() => Kayit.Kaydet(buyuk, buyukYol));
+            long enUzun = 0;
+            var degisen = 0;
+            while (!kaydet.IsCompleted)
+            {
+                var t0 = Stopwatch.GetTimestamp();
+                buyuk.Guncelle(degisecek[degisen % degisecek.Count], 7, 7);
+                enUzun = Math.Max(enUzun, Stopwatch.GetTimestamp() - t0);
+                degisen++;
+            }
+
+            var kayitMs = kayitSaati.ElapsedMilliseconds;
+            var enUzunMs = enUzun * 1000.0 / Stopwatch.Frequency;
+            var buyukOkunan = Kayit.Oku(buyukYol);
+            r.Dogru(buyukOkunan is not null && buyukOkunan.Sayi == kaydet.Result && kaydet.Result == 600_601,
+                "kayıt: yazılırken dizin değişti, kayıt tutarlı (" + Bicim.Sayi(kaydet.Result) + " öğe, kayıt sırasında " + Bicim.Sayi(degisen) + " değişiklik)");
+            r.Dogru(enUzunMs < Math.Max(50, kayitMs / 2.0),
+                "kayıt: yazılırken dizin kilitli kalmadı (en uzun bekleme " + enUzunMs.ToString("0.0", CultureInfo.InvariantCulture) + " ms, kayıt " +
+                kayitMs.ToString(CultureInfo.InvariantCulture) + " ms)");
         }
         finally
         {
@@ -446,6 +487,14 @@ internal static class BirimDenetimleri
         r.Dogru(Siralayici.Sistem(sd, notepad, ob) && Siralayici.Sistem(sd, appdata, ob) && Siralayici.Sistem(sd, ini, ob) && Siralayici.Sistem(sd, git, ob) &&
                 Siralayici.Sistem(sd, gizliIci, ob), "sistem: Windows, AppData, gizli dosya, noktalı klasör, gizli klasörün içi");
         r.Dogru(!Siralayici.Sistem(sd, rapor, ob) && !Siralayici.Sistem(sd, belgeler, ob), "sistem: kullanıcının belgesi sistem dosyası değil");
+        // Windows / program klasörleri yalnızca diskin kökünde sayılır: kullanıcının "Belgeler\Intel", "Yedek\Windows" klasörü sistem değil.
+        var kokIntel = F(K(c, "Intel"), "kurulum.log");
+        var dProgram = F(K(K(sd.Ekle(-1, "D:", true, 0, 0, 0x10), "Program Files"), "Uygulama"), "uygulama.exe");
+        var belgeIntel = F(K(belgeler, "Intel"), "sürücü notu.txt");
+        var yedekWindows = F(K(K(kullanici, "Yedek"), "WINDOWS"), "eski rapor.docx");
+        var ob2 = new Dictionary<int, bool>();
+        r.Dogru(Siralayici.Sistem(sd, kokIntel, ob2) && Siralayici.Sistem(sd, dProgram, ob2), "sistem: diskin kökündeki Intel, öbür diskteki Program Files");
+        r.Dogru(!Siralayici.Sistem(sd, belgeIntel, ob2) && !Siralayici.Sistem(sd, yedekWindows, ob2), "sistem: kullanıcının Intel, Windows adlı klasörleri sistem değil");
 
         // Tarih ve boyut süzgeci.
         var bugun = DateTime.Today.ToFileTime();

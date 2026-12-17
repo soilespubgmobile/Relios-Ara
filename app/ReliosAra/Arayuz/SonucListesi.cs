@@ -8,8 +8,9 @@ namespace ReliosAra.Arayuz;
 /// <summary>Bir sonuç satırı (yalnızca ekranda görünen satırlar için oluşturulur).</summary>
 public sealed class SonucSatiri
 {
-    internal SonucSatiri(int sira, int no, string ad, string klasor, string boyut, string tarih, ImageSource? simge, bool klasorMu)
+    internal SonucSatiri(int kusak, int sira, int no, string ad, string klasor, string boyut, string tarih, ImageSource? simge, bool klasorMu)
     {
+        Kusak = kusak;
         Sira = sira;
         No = no;
         Ad = ad;
@@ -38,6 +39,17 @@ public sealed class SonucSatiri
 
     /// <summary>Tam yol (kökte diskin kendisi: "C:\\").</summary>
     public string Yol => Klasor.Length == 0 ? Ad : Klasor.EndsWith("\\", StringComparison.Ordinal) ? Klasor + Ad : Klasor + "\\" + Ad;
+
+    /// <summary>Listenin hangi dolumuna ait (liste her yenilendiğinde artar).</summary>
+    internal int Kusak { get; }
+
+    /// <summary>
+    /// Aynı dolumda aynı sıradaki aynı öğe, aynı satırdır: satır önbelleği boşalıp satır yeniden oluşturulsa da (çok kaydırınca) liste onu
+    /// seçili satır olarak tanır (yoksa vurgu kaybolur, Enter ise görünmeyen seçimi açardı).
+    /// </summary>
+    public override bool Equals(object? obj) => obj is SonucSatiri s && s.Kusak == Kusak && s.Sira == Sira && s.No == No;
+
+    public override int GetHashCode() => unchecked((Kusak * 397) ^ (Sira * 31) ^ No);
 }
 
 /// <summary>
@@ -85,7 +97,7 @@ internal sealed class SonucListesi : IList, INotifyCollectionChanged
         var klasor = d.Klasor(i);
         var ad = d.Ad(i);
         var boyut = klasor ? (d.Toplam[i] > 0 ? Bicim.Boyut(d.Toplam[i]) : "") : Bicim.Boyut(d.Boyut[i]);
-        s = new SonucSatiri(sira, i, d.Ust[i] < 0 ? ad + "\\" : ad, d.KlasorYolu(i), boyut, Bicim.Tarih(d.Zaman[i]), Kabuk.Simge(ad, klasor), klasor);
+        s = new SonucSatiri(_kusak, sira, i, d.Ust[i] < 0 ? ad + "\\" : ad, d.KlasorYolu(i), boyut, Bicim.Tarih(d.Zaman[i]), Kabuk.Simge(ad, klasor), klasor);
         if (_onbellek.Count > 2000)
         {
             _onbellek.Clear();
@@ -103,7 +115,7 @@ internal sealed class SonucListesi : IList, INotifyCollectionChanged
 
     public bool IsSynchronized => false;
 
-    public int IndexOf(object? value) => value is SonucSatiri s && s.Sira < _sonuc.Length && _onbellek.TryGetValue(s.Sira, out var o) && ReferenceEquals(o, s) ? s.Sira : -1;
+    public int IndexOf(object? value) => value is SonucSatiri s && s.Kusak == _kusak && s.Sira >= 0 && s.Sira < _sonuc.Length && _sonuc[s.Sira] == s.No ? s.Sira : -1;
 
     public bool Contains(object? value) => IndexOf(value) >= 0;
 

@@ -3,7 +3,7 @@ name: Relios Ara
 on:
   workflow_dispatch:
   push:
-    branches: [surum-1.0.0, main]
+    branches: ['surum-*', main]
     paths:
       - 'app/**'
       - '.github/workflows/relios-ara.yml'

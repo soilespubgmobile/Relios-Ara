@@ -30,6 +30,7 @@ internal sealed class Merkez : IDisposable
     private Dizin? _surdurulecek;
     private IlkTarama? _ilkTarama;
     private int _bitenTarama;
+    private int _kapandi;
 
     public Merkez(IReadOnlyList<string>? diskler = null)
     {
@@ -149,7 +150,9 @@ internal sealed class Merkez : IDisposable
     {
         lock (_kilit)
         {
-            if (Taraniyor || _kapanis.IsCancellationRequested)
+            // Kayıtlı dizin okunurken başlatılmaz (Yenile ya da taşan bildirim): okuma bitince tarama zaten başlar. Başlasaydı okunan kayıt
+            // tarama sürerken devreye girer, yarım kalmış bir kayıt da sürdürülmeden bellekte kalırdı.
+            if (Taraniyor || Yukleniyor || _kapanis.IsCancellationRequested)
             {
                 return;
             }
@@ -576,6 +579,12 @@ internal sealed class Merkez : IDisposable
         var i = d.Bul(yol);
         if (i < 0)
         {
+            // Bildirim kısa (8.3) adla gelmiş olabilir ("KULLAN~1"): klasör uzun adıyla yenilenir (yoksa yanlış klasör yenilenirdi).
+            if (Tarayici.UzunAd(yol) is { } uzun && !string.Equals(uzun, yol, StringComparison.OrdinalIgnoreCase))
+            {
+                return KlasoruYenile(d, uzun, liste);
+            }
+
             // Dizinde olmayan (yeni) klasör: en yakın bilinen üst klasör yenilenir (yeni klasör orada eklenir).
             var ust = Path.GetDirectoryName(yol.TrimEnd('\\'));
             return !string.IsNullOrEmpty(ust) && ust!.Length < yol.Length && KlasoruYenile(d, ust, liste);
@@ -656,6 +665,12 @@ internal sealed class Merkez : IDisposable
 
     public void Dispose()
     {
+        // İkinci kez çağrılırsa (program kapanırken "using" da çağırır) yeniden beklenmez.
+        if (Interlocked.Exchange(ref _kapandi, 1) != 0)
+        {
+            return;
+        }
+
         _kapanis.Cancel();
         _uyandir.Set();
         foreach (var w in _izleyiciler)

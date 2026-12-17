@@ -824,7 +824,9 @@ internal sealed class AnaPencere : Window
                 Gorunum.Ara => Bicim.Sayi(sonuc.Length) + " sonuç · " + saat.Elapsed.TotalSeconds.ToString("0.00", Tr) + " sn",
                 Gorunum.SonDegisenler => "En son değişen " + Bicim.Sayi(sonuc.Length) + " dosya",
                 Gorunum.Kopyalar => Bicim.Sayi(t.Result.GrupSayisi) + " kopya grubu · fazladan " + Bicim.Boyut(t.Result.Fazla) +
-                                    (_gruplar.Count < t.Result.GrupSayisi ? " · en büyük " + Bicim.Sayi(_gruplar.Count) + " grup gösteriliyor" : ""),
+                                    (_gruplar.Count < t.Result.GrupSayisi
+                                        ? (siralama == Siralama.Boyut && azalan ? " · en büyük " : " · ilk ") + Bicim.Sayi(_gruplar.Count) + " grup gösteriliyor"
+                                        : ""),
                 _ => "En büyük " + Bicim.Sayi(sonuc.Length) + (klasorBoyutlari ? " klasör" : " dosya"),
             };
             if (sonuc.Length == 0)

@@ -77,6 +77,8 @@ internal static class DizinDenetimleri
 
             var m2 = new Merkez(new[] { kok }) { KayitYolu = kayit };
             _ = m2.Baslat(kayittanYukle: true, kaydet: true);
+            // Kayıt okunurken "Yenile" (F5): tarama başlamamalı (başlasaydı yarım kayıt sürdürülmeden bellekte kalırdı); okuma bitince zaten başlar.
+            _ = m2.TaraAsync();
             r.Dogru(Bekle(() => !m2.Yukleniyor && m2.Dizin.Sayi >= (okunan?.Sayi ?? int.MaxValue), 10000), "yarım: kaydedilenler açılışta hemen aranabilir");
             r.Dogru(Bekle(() => m2.Surduruldu, 10000), "yarım: ilk tarama kaldığı yerden sürdü");
             r.Dogru(Bekle(() => m2.BitenTarama >= 2 && !m2.Taraniyor, 60000), "yarım: tarama bitti, ardından diskler bir kez denetlendi");
@@ -282,6 +284,21 @@ internal static class DizinDenetimleri
         if (okunan is not null)
         {
             Karsilastir(r, "kayıttan okunan", beklenen, Dizindeki(okunan, kok));
+        }
+
+        // Windows'un değişiklik bildirimi, değişikliği yapan program kısa (8.3) adı kullandıysa klasörü kısa adla verir ("ALTKLA~1"): klasör
+        // uzun adıyla bulunup yenilenmeli (eskiden en yakın uzun adlı üst klasör yenileniyor, değişiklik dizine girmiyordu).
+        var alt = Path.Combine(kok, "Belgeler", "Alt Klasör ğüşiöç ĞÜŞİÖÇ");
+        var kisa = KisaAd(alt);
+        if (!string.Equals(kisa, alt, StringComparison.OrdinalIgnoreCase) && kisa.IndexOf('~') >= 0)
+        {
+            File.WriteAllText(Path.Combine(kisa, "kısa yoldan yazıldı.txt"), "k");
+            var yenilendi = Merkez.KlasoruYenile(d, kisa, new List<Oge>());
+            r.Dogru(yenilendi && d.Bul(Path.Combine(alt, "kısa yoldan yazıldı.txt")) >= 0, "canlı: kısa (8.3) adla bildirilen klasör yenilendi (" + kisa + ")");
+        }
+        else
+        {
+            r.Yaz("Bu diskte kısa (8.3) adlar yok: kısa ad denetimi atlandı");
         }
     }
 
@@ -559,6 +576,16 @@ internal static class DizinDenetimleri
         return n > 0 && n < sb.Capacity ? sb.ToString() : yol;
     }
 
+    private static string KisaAd(string yol)
+    {
+        var sb = new StringBuilder(1024);
+        var n = GetShortPathNameW(yol, sb, sb.Capacity);
+        return n > 0 && n < sb.Capacity ? sb.ToString() : yol;
+    }
+
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern int GetLongPathNameW(string lpszShortPath, StringBuilder lpszLongPath, int cchBuffer);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern int GetShortPathNameW(string lpszLongPath, StringBuilder lpszShortPath, int cchBuffer);
 }

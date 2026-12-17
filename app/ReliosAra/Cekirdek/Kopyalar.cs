@@ -100,7 +100,8 @@ internal static class Kopyalar
                 }
             }
 
-            var parca = Math.Max(1 << 16, Math.Min(1 << 20, (32 << 20) / Math.Max(1, acik.Count)));
+            // Parça: dosya başına 1 MB, ama hepsi birlikte 32 MB'ı geçmesin (binlerce dosyalık grupta bellek yetmezdi); en az 4 KB.
+            var parca = Math.Max(1 << 12, Math.Min(1 << 20, (32 << 20) / Math.Max(1, acik.Count)));
             var tampon = new byte[n][];
             var okunan = new int[n];
             long toplam = 0, biten = 0;
