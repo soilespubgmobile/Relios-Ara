@@ -134,35 +134,46 @@ internal static class Siralayici
         var gelecek = DateTime.UtcNow.AddDays(1).ToFileTimeUtc();
         foreach (var i in sirali)
         {
-            if ((d.Bayrak[i] & Dizin.BayrakGizli) != 0 || d.Zaman[i] <= 0 || d.Zaman[i] > gelecek)
+            if (d.Zaman[i] <= 0 || d.Zaman[i] > gelecek || Sistem(d, i, yollar))
             {
                 continue;
             }
 
-            var u = d.Ust[i];
-            if (!yollar.TryGetValue(u, out var gurultu))
+            l.Add(i);
+            if (l.Count >= adet)
             {
-                var y = u < 0 ? "\\" : "\\" + Katlama.Kat(d.Yol(u)).TrimEnd('\\') + "\\";
-                gurultu = Gurultu.Any(g => y.IndexOf(g, StringComparison.Ordinal) >= 0) || y.IndexOf("\\.", StringComparison.Ordinal) >= 0;
-                for (var k = u; !gurultu && k >= 0; k = d.Ust[k])
-                {
-                    // Gizli bir klasörün içindeyse de çıkar.
-                    gurultu = (d.Bayrak[k] & Dizin.BayrakGizli) != 0;
-                }
-
-                yollar[u] = gurultu;
-            }
-
-            if (!gurultu)
-            {
-                l.Add(i);
-                if (l.Count >= adet)
-                {
-                    break;
-                }
+                break;
             }
         }
 
         return l.ToArray();
+    }
+
+    /// <summary>
+    /// Windows'un ya da programların kendi dosyası mı: gizli / sistem öğe, gizli bir klasörün içinde ya da Windows, Program Files, AppData
+    /// gibi klasörlerde ya da noktayla başlayan bir klasörde. <paramref name="onbellek"/>: klasör başına sonuç (aynı işte paylaşılır).
+    /// </summary>
+    internal static bool Sistem(Dizin d, int i, Dictionary<int, bool> onbellek)
+    {
+        if ((d.Bayrak[i] & Dizin.BayrakGizli) != 0)
+        {
+            return true;
+        }
+
+        var u = d.Ust[i];
+        if (!onbellek.TryGetValue(u, out var gurultu))
+        {
+            var y = u < 0 ? "\\" : "\\" + Katlama.Kat(d.Yol(u)).TrimEnd('\\') + "\\";
+            gurultu = Gurultu.Any(g => y.IndexOf(g, StringComparison.Ordinal) >= 0) || y.IndexOf("\\.", StringComparison.Ordinal) >= 0;
+            for (var k = u; !gurultu && k >= 0; k = d.Ust[k])
+            {
+                // Gizli bir klasörün içindeyse de.
+                gurultu = (d.Bayrak[k] & Dizin.BayrakGizli) != 0;
+            }
+
+            onbellek[u] = gurultu;
+        }
+
+        return gurultu;
     }
 }

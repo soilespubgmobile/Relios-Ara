@@ -12,8 +12,13 @@ bağlanan hiçbir kodu yoktur. Kurulum ve yönetici izni gerektirmez; tek dosyad
   - Tırnak içi aynen ve sırayla (`"yıllık rapor"`); `*` araya her şey girebilir (`rapor*2024`), `?` tek karakter (`a?c`).
   - Ters bölü: klasör ipucu, tam yolda geçmeli (`downloads\ .mp4`, `projeler\relios`).
   - Tür: Tümü, Klasör, Video, Resim, Ses, Belge, Arşiv, Program.
+  - Değiştirilme (bugün, bu hafta, bu ay, bu yıl) ve boyut (100 MB+, 1 GB+) seçenekleri.
+  - Windows'un ve programların kendi dosyaları (Windows, Program Files, AppData, gizli dosyalar, noktayla başlayan klasörler) ayrılır;
+    kaç tane olduğu altta yazar, "göster" ile listeye girer.
 - **Son değişenler:** en son kaydedilen ya da değişen dosyaların (Windows'un ve programların kendi dosyaları hariç).
 - **Yer kaplayanlar:** en büyük dosyalar ya da (içindekilerin toplamına göre) en büyük klasörler.
+- **Kopyalar:** aynı ad ve boyuttaki dosyalar, fazladan kapladıkları yere göre. Birini seçince grubun içerikleri okunup karşılaştırılır
+  (bulutta olan dosyalar indirilmesin diye okunmaz).
 - Sütun başlığına tıklayınca sıralama: ad, klasör, boyut, değiştirilme.
 - Seçili öğe: **Aç** (Enter, çift tık), **Klasörünü aç** (Ctrl + Enter; Gezgin'de seçili olarak), **Yolu kopyala** (Ctrl + C),
   sağ tık menüsü, başka bir programa sürükleyip bırakma.

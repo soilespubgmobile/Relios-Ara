@@ -12,6 +12,31 @@ Kullanıcıyla her zaman Türkçe konuş. Kısa ve doğrudan ol. Depo herkese a�
 - GitHub koşusunu canlı izleme; ~30 dk sonra bak.
 - Arka planda sürekli çalışan bir şey olmayacak: program kapanınca hiçbir şey çalışmaz (hizmet, görev, başlangıç kaydı yok).
 
+## DEVİR (17 Aralık 2026, 04:50): önce bunu, sonra aşağıdaki 22:05'i oku
+17 Aralık 01:06 kullanıcı: "başka var mı fikrin, kesin işimize yarar dediğin". Üç öneri sunuldu; 04:25: **"hepsini ekle"**. Yayın onayı
+(Kırp + Ara, main + 1.0.0) hâlâ yok; yayından önce eklendiği için 1.0.0'a girer (kullanıcıya böyle söylendi).
+
+**Bu commit: tip denetimi ve Linux'ta 168 / 168 (`yerel/harness`). GitHub sonucu GÖRÜLMEDİ.**
+1. **Sistem dosyaları aramada ayrılır** (Ara ve Kopyalar görünümü): Son değişenlerdeki kural ortak oldu (`Siralayici.Sistem`: gizli / sistem
+   öğe, gizli klasörün içi, Windows, ProgramData, Program Files, AppData, node_modules… ya da noktayla başlayan klasör). Altta düğme:
+   "N sistem dosyası gizli · göster" / "sistem dosyaları gösteriliyor · gizle" (oturum boyunca; kaydedilmez). Hepsi sistemdeyse boş yazı
+   "Sonuç yok; N sistem dosyası gizli…". Yer kaplayanlar değişmedi.
+2. **Tarih ve boyut** (yalnızca Ara görünümü, seçim satırının altında ikinci satır): Değiştirilme Her zaman / Bugün / Bu hafta (pazartesiden)
+   / Bu ay / Bu yıl (yerel takvim); Boyut Her boyut / 100 MB+ / 1 GB+ (1024 tabanlı; klasörler çıkar). `Sorgu.EnEskiZaman`, `EnAzBoyut`
+   (`Dizin.Ara` içinde). Seçenek varken boş arama da listeler.
+3. **Kopyalar** (4. görünüm): aynı katlanmış ad + aynı boyut (> 0), yalnızca dosya (`Kopyalar.Bul`: önce boyuta göre sıralar, boyutu tek
+   olanın adına bakmaz). Gruplar öntanımlı fazlalığa (boyut × (sayı − 1)) göre, sütunlar grupları sıralar; grup içi klasöre göre; gruplar
+   bölünmeden en çok 1000 satır. Satır seçilince grubun içerikleri arkada karşılaştırılır (`Kopyalar.Karsilastir`: dosyalar birlikte 1 MB'lık
+   parçalarla okunur, ayrılan bırakılır; boyutu değişmiş farklı sayılır; çevrimdışı / bulut yer tutucusu (0x1000, 0x40000, 0x400000)
+   okunmaz: indirilmesin diye). Sonuç altta (`Kopyalar.Yazi`: "içerikleri aynı." / "içerikleri farklı (aynı olanlar: 2 dosya)." …), oturumda
+   önbellekte (yol + boyut + zaman). Seçim değişince eskisi iptal.
+4. **Denetimler:** birimde sistem tanımı, süzgeçler, kopya grupları, içerik karşılaştırma (3 MB, sonda farklı bayt), yazılar, iptal. Pencere
+   denetimine ayrı klasörde (`Relios Ara Ek <ek>`: deneme klasörünün toplamı değişmesin) sistem, tarih (beklenen dosyanın tarihinden),
+   100 MB+, kopyalar (3 dosya, 2'si aynı) ve bütün disklerde kopyalar; ekran görüntüleri `10-tarih-boyut`, `11-kopyalar`.
+
+**Yapılacaklar:** (1) bu commit'in CI koşusuna bak (canlı izleme); düşen varsa `HATA |`; yeşilse exe'yi win10 günlüğünden `yerel/ci_al.py`
+ile çıkar, SHA denetle, kullanıcıya ver, ekran görüntülerine (10, 11) bak. (2) Yayın onayı bekleniyor.
+
 ## DEVİR (16 Aralık 2026, 22:05): önce Relios-k-rp'nin CLAUDE.md'sindeki DEVİR bölümünü oku
 21:22 kullanıcı: "Ara için hata var mı, eklenecek ya da mantıklı önerin var mı". İnceleme: 4 hata, 4 öneri (a joker / tırnak, b yarım
 kalan ilk tarama, c USB ve sonradan takılan diskler, d kısayol tuşuyla açma). 21:34: **"a b yap"**. 1-4 hatalar da bu commit'te (düzeltme;

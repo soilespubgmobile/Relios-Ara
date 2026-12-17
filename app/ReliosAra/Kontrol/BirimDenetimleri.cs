@@ -18,6 +18,7 @@ internal static class BirimDenetimleri
         KisiselDenetimi(r);
         KayitDenetimi(r);
         BicimDenetimi(r);
+        SuzgecVeKopyaDenetimi(r);
         EszamanliDenetim(r);
     }
 
@@ -424,6 +425,111 @@ internal static class BirimDenetimleri
     }
 
     // ------------------------------------------------------------------ biçim
+
+    /// <summary>Sistem dosyası tanımı, tarih ve boyut süzgeci, kopya grupları ve içerik karşılaştırması.</summary>
+    private static void SuzgecVeKopyaDenetimi(Rapor r)
+    {
+        // Sistem dosyası (aramada ayrılır): Windows, AppData, gizli dosya, noktalı klasör, gizli klasörün içi.
+        var sd = new Dizin(64, 4096);
+        var c = sd.Ekle(-1, "C:", true, 0, 0, 0x10);
+        int K(int ust, string ad, uint oz = 0x10) => sd.Ekle(ust, ad, true, 0, 0, oz);
+        int F(int ust, string ad, uint oz = 0x20) => sd.Ekle(ust, ad, false, 10, 1, oz);
+        var notepad = F(K(c, "Windows"), "notepad.exe");
+        var kullanici = K(K(c, "Users"), "ali");
+        var appdata = F(K(K(kullanici, "AppData"), "Local"), "onbellek.db");
+        var belgeler = K(kullanici, "Belgeler");
+        var rapor = F(belgeler, "rapor.pdf");
+        var ini = F(belgeler, "desktop.ini", 0x22);
+        var git = F(K(belgeler, ".git"), "config");
+        var gizliIci = F(K(kullanici, "Saklı", 0x12), "a.txt");
+        var ob = new Dictionary<int, bool>();
+        r.Dogru(Siralayici.Sistem(sd, notepad, ob) && Siralayici.Sistem(sd, appdata, ob) && Siralayici.Sistem(sd, ini, ob) && Siralayici.Sistem(sd, git, ob) &&
+                Siralayici.Sistem(sd, gizliIci, ob), "sistem: Windows, AppData, gizli dosya, noktalı klasör, gizli klasörün içi");
+        r.Dogru(!Siralayici.Sistem(sd, rapor, ob) && !Siralayici.Sistem(sd, belgeler, ob), "sistem: kullanıcının belgesi sistem dosyası değil");
+
+        // Tarih ve boyut süzgeci.
+        var bugun = DateTime.Today.ToFileTime();
+        var fd = new Dizin(64, 4096);
+        var f0 = fd.Ekle(-1, "C:", true, 0, 0, 0x10);
+        fd.Ekle(f0, "eski.txt", false, 10, bugun - TimeSpan.FromDays(400).Ticks, 0x20);
+        fd.Ekle(f0, "yeni.txt", false, 10, bugun + 1, 0x20);
+        fd.Ekle(f0, "büyük.bin", false, 200L << 20, bugun - TimeSpan.FromDays(400).Ticks, 0x20);
+        fd.Ekle(f0, "klasör", true, 0, bugun + 5, 0x10);
+        string Bul(Sorgu q) => string.Join("|", fd.Ara(q, CancellationToken.None).Select(i => fd.Ad(i)).OrderBy(x => x, StringComparer.Ordinal));
+        r.Esit(Bul(new Sorgu("") { EnEskiZaman = bugun }), "klasör|yeni.txt", "süzgeç: bugün değişenler (klasör de)");
+        r.Esit(Bul(new Sorgu("") { EnAzBoyut = 100L << 20 }), "büyük.bin", "süzgeç: 100 MB'tan büyük (yalnızca dosya)");
+        r.Esit(Bul(new Sorgu(".txt") { EnEskiZaman = bugun }), "yeni.txt", "süzgeç: uzantı ve tarih birlikte");
+        r.Esit(Bul(new Sorgu(".txt")), "eski.txt|yeni.txt", "süzgeç: yokken hepsi");
+
+        // Kopya grupları: aynı ad (harf farkı gözetilmez) ve aynı boyut; boş dosya, klasör ve farklı boyut sayılmaz.
+        var kd = new Dizin(64, 4096);
+        var kk = kd.Ekle(-1, "C:", true, 0, 0, 0x10);
+        var ka = kd.Ekle(kk, "a", true, 0, 0, 0x10);
+        var kb = kd.Ekle(kk, "b", true, 0, 0, 0x10);
+        var foto1 = kd.Ekle(ka, "Fotoğraf.JPG", false, 500, 1, 0x20);
+        var foto2 = kd.Ekle(kb, "fotograf.jpg", false, 500, 1, 0x20);
+        kd.Ekle(kb, "fotograf2.jpg", false, 500, 1, 0x20);
+        var film1 = kd.Ekle(ka, "film.mkv", false, 9000, 1, 0x20);
+        var film2 = kd.Ekle(kb, "film.mkv", false, 9000, 1, 0x20);
+        var film3 = kd.Ekle(kk, "film.mkv", false, 9000, 1, 0x20);
+        kd.Ekle(ka, "bos.txt", false, 0, 1, 0x20);
+        kd.Ekle(kb, "bos.txt", false, 0, 1, 0x20);
+        kd.Ekle(ka, "x.txt", false, 5, 1, 0x20);
+        kd.Ekle(kb, "x.txt", false, 6, 1, 0x20);
+        kd.Ekle(ka, "film", true, 0, 1, 0x10);
+        var gruplar = Kopyalar.Bul(kd, kd.Ara(new Sorgu(""), CancellationToken.None), CancellationToken.None)
+            .Select(g => string.Join(",", g.OrderBy(x => x))).OrderBy(x => x, StringComparer.Ordinal).ToList();
+        var beklenen = new[] { string.Join(",", new[] { foto1, foto2 }.OrderBy(x => x)), string.Join(",", new[] { film1, film2, film3 }.OrderBy(x => x)) }
+            .OrderBy(x => x, StringComparer.Ordinal);
+        r.Esit(string.Join(" / ", gruplar), string.Join(" / ", beklenen), "kopyalar: aynı ad ve boyuttakiler (harf farkı gözetilmez)");
+
+        // İçerik karşılaştırması: aynı, sonda bir baytı farklı (birkaç parça sonra), olmayan dosya.
+        var kl = Path.Combine(Path.GetTempPath(), "relios-ara-kopya-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+        Directory.CreateDirectory(kl);
+        try
+        {
+            var veri = new byte[3_000_000];
+            new Random(5).NextBytes(veri);
+            File.WriteAllBytes(Path.Combine(kl, "1"), veri);
+            File.WriteAllBytes(Path.Combine(kl, "2"), veri);
+            veri[2_900_000] ^= 1;
+            File.WriteAllBytes(Path.Combine(kl, "3"), veri);
+            File.WriteAllBytes(Path.Combine(kl, "4"), new byte[10]);
+            var yuzdeler = new List<double>();
+            var s = Kopyalar.Karsilastir(new[] { "1", "2", "3", "yok", "4" }.Select(a => Path.Combine(kl, a)).ToArray(), yuzdeler.Add, CancellationToken.None);
+            r.Dogru(s[0] >= 0 && s[0] == s[1] && s[2] >= 0 && s[2] != s[0] && s[3] == Kopyalar.Okunamadi && s[4] >= 0 && s[4] != s[0] && s[4] != s[2],
+                "kopyalar: içerik (aynı, sonda farklı, olmayan, boyutu farklı): " + string.Join(",", s));
+            r.Dogru(yuzdeler.Count > 1 && yuzdeler.Last() == 1.0, "kopyalar: ilerleme bildiriliyor (" + yuzdeler.Count + " kez)");
+            r.Esit(Kopyalar.Yazi(s), "içerikleri farklı (aynı olanlar: 2 dosya) · 1 dosya okunamadı.", "kopyalar: sonuç yazısı");
+            r.Esit(Kopyalar.Yazi(new[] { 0, 0, 0 }), "içerikleri aynı.", "kopyalar: hepsi aynı");
+            r.Esit(Kopyalar.Yazi(new[] { 0, 1, Kopyalar.Bulutta }), "içerikleri farklı (hiçbiri birbirinin aynı değil) · 1 dosya bulutta, indirilmesin diye karşılaştırılmadı.",
+                "kopyalar: farklı ve bulutta");
+            r.Esit(Kopyalar.Yazi(new[] { 0, Kopyalar.Okunamadi }), "karşılaştırılamadı (okunabilen dosya ikiden az) · 1 dosya okunamadı.", "kopyalar: okunamayan");
+            using var iptal = new CancellationTokenSource();
+            iptal.Cancel();
+            var durdu = false;
+            try
+            {
+                Kopyalar.Karsilastir(new[] { Path.Combine(kl, "1"), Path.Combine(kl, "2") }, null, iptal.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                durdu = true;
+            }
+
+            r.Dogru(durdu, "kopyalar: iptal edilince durur");
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(kl, true);
+            }
+            catch (IOException)
+            {
+            }
+        }
+    }
 
     private static void BicimDenetimi(Rapor r)
     {

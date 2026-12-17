@@ -128,6 +128,28 @@ internal static partial class Denetimler
         Directory.SetLastWriteTimeUtc(Path.Combine(klasor, "radeneme Proje"), simdi.AddMinutes(-60));
         var dosyaSayisi = 7;
 
+        // Sistem dosyası, tarih ve kopya denemeleri ayrı klasörde (deneme klasörünün toplamı ve "radeneme" sonuçları değişmesin).
+        var ekKlasor = Path.Combine(belgeler, "Relios Ara Ek " + ek);
+        Directory.CreateDirectory(Path.Combine(ekKlasor, ".gizli"));
+        File.WriteAllText(Path.Combine(ekKlasor, ".gizli", "rasistem dosya.txt"), "s");
+        File.WriteAllText(Path.Combine(ekKlasor, "raeski eski.txt"), "e");
+        File.SetLastWriteTimeUtc(Path.Combine(ekKlasor, "raeski eski.txt"), simdi.AddDays(-400));
+        File.WriteAllText(Path.Combine(ekKlasor, "raeski yeni.txt"), "y");
+        var veri = new byte[3_000_000];
+        new Random(7).NextBytes(veri);
+        foreach (var alt in new[] { "a", "b", "c" })
+        {
+            Directory.CreateDirectory(Path.Combine(ekKlasor, alt));
+            if (alt == "c")
+            {
+                veri[2_900_000] ^= 1;
+            }
+
+            File.WriteAllBytes(Path.Combine(ekKlasor, alt, "rakopya ortak.bin"), veri);
+        }
+
+        File.WriteAllBytes(Path.Combine(ekKlasor, "a", "rakopya tek.bin"), new byte[1234]);
+
         var m = new Merkez();
         var w = new AnaPencere(m)
         {
@@ -230,6 +252,59 @@ internal static partial class Denetimler
         w.BoyutTuruSec(false);
         await w.SonArama;
 
+        // Sistem dosyaları: aramada ayrılır, sayısı yazılır; istenince gösterilir.
+        w.GorunumDugmesi(Gorunum.Ara);
+        await w.SonArama;
+        await YazAsync(w, "rasistem");
+        r.Dogru(w.Sonuclar.Count == 0 && w.SistemMetni == "1 sistem dosyası gizli · göster", "sistem: noktalı klasördeki dosya ayrıldı (" + w.SistemMetni + ")");
+        r.Dogru(w.BosMetni.Contains("1 sistem dosyası gizli"), "sistem: sonuç yokken neden yazıyor (" + w.BosMetni.Replace("\n", " ") + ")");
+        w.SistemDosyalari(true);
+        await w.SonArama;
+        r.Esit(string.Join("|", Adlar(w)), "rasistem dosya.txt", "sistem: istenince gösteriliyor");
+        r.Esit(w.SistemMetni, "sistem dosyaları gösteriliyor · gizle", "sistem: düğme yazısı");
+        w.SistemDosyalari(false);
+        await w.SonArama;
+
+        // Tarih ve boyut seçenekleri.
+        await YazAsync(w, "raeski");
+        r.Esit(string.Join("|", Adlar(w)), "raeski eski.txt|raeski yeni.txt", "tarih: her zaman");
+        // Beklenen, dosyanın tarihinden (koşu gece yarısını geçtiyse "bugün" boş olmalı).
+        var yeniTarih = File.GetLastWriteTime(Path.Combine(ekKlasor, "raeski yeni.txt"));
+        w.TarihSec(1);
+        await w.SonArama;
+        r.Esit(string.Join("|", Adlar(w)), yeniTarih.Date == DateTime.Today ? "raeski yeni.txt" : "", "tarih: bugün");
+        Resim(r, w, ekran, "10-tarih-boyut");
+        w.TarihSec(4);
+        await w.SonArama;
+        r.Esit(string.Join("|", Adlar(w)), yeniTarih.Year == DateTime.Today.Year ? "raeski yeni.txt" : "", "tarih: bu yıl");
+        w.TarihSec(0);
+        await YazAsync(w, "radeneme");
+        w.BoyutSiniriSec(1);
+        await w.SonArama;
+        r.Esit(string.Join("|", Adlar(w)), "radeneme Tatil 2024.mp4", "boyut: 100 MB'tan büyük (klasör yok)");
+        await YazAsync(w, "");
+        r.Dogru(w.Sonuclar.Count > 0 && Adlar(w).Contains("radeneme Tatil 2024.mp4"), "boyut: boş aramayla 100 MB'tan büyükler (" + w.SonucMetni + ")");
+        w.BoyutSiniriSec(0);
+        await w.SonArama;
+        r.Dogru(w.BosMetni.StartsWith("Aramak için yazmaya başla", StringComparison.Ordinal), "seçenekler kalkınca boş arama yazısı");
+
+        // Kopyalar: aynı ad ve boyuttaki dosyalar; seçilen grubun içerikleri karşılaştırılır.
+        w.GorunumDugmesi(Gorunum.Kopyalar);
+        await w.SonArama;
+        await YazAsync(w, "rakopya");
+        r.Esit(string.Join("|", Adlar(w)), "rakopya ortak.bin|rakopya ortak.bin|rakopya ortak.bin", "kopyalar: aynı ad ve boyuttaki üç dosya (" + w.SonucMetni + ")");
+        r.Dogru(w.SonucMetni.StartsWith("1 kopya grubu · fazladan ", StringComparison.Ordinal), "kopyalar: özet (" + w.SonucMetni + ")");
+        w.Liste.SelectedIndex = 0;
+        await Task.Delay(100);
+        await w.KopyaKarsilastirma;
+        r.Dogru(await Bekle(() => w.KopyaMetni.EndsWith("içerikleri farklı (aynı olanlar: 2 dosya).", StringComparison.Ordinal), 30000),
+            "kopyalar: içerik karşılaştırması (" + w.KopyaMetni + ")");
+        Resim(r, w, ekran, "11-kopyalar");
+        var kopyaSaat = Stopwatch.StartNew();
+        await YazAsync(w, "");
+        r.Dogru(w.SonucMetni.Contains("kopya grubu") || w.BosMetni == "Aynı ad ve boyutta dosya yok.",
+            "kopyalar: bütün diskler " + kopyaSaat.ElapsedMilliseconds.ToString(CultureInfo.InvariantCulture) + " ms (" + w.SonucMetni + w.BosMetni + ")");
+
         // Canlı güncelleme: açıkken yeni dosya sonuçlara kendiliğinden gelir.
         w.GorunumDugmesi(Gorunum.Ara);
         await w.SonArama;
@@ -286,12 +361,15 @@ internal static partial class Denetimler
         w2.Close();
         m2.Dispose();
 
-        try
+        foreach (var k in new[] { klasor, ekKlasor })
         {
-            Directory.Delete(klasor, true);
-        }
-        catch (IOException)
-        {
+            try
+            {
+                Directory.Delete(k, true);
+            }
+            catch (IOException)
+            {
+            }
         }
     }
 }

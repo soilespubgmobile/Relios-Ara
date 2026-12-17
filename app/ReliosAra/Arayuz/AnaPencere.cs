@@ -7,12 +7,13 @@ using ReliosAra.Cekirdek;
 
 namespace ReliosAra.Arayuz;
 
-/// <summary>Görünüm: arama, son değişenler, yer kaplayanlar.</summary>
+/// <summary>Görünüm: arama, son değişenler, yer kaplayanlar, kopyalar.</summary>
 internal enum Gorunum
 {
     Ara,
     SonDegisenler,
     YerKaplayanlar,
+    Kopyalar,
 }
 
 /// <summary>
@@ -42,8 +43,15 @@ internal sealed class AnaPencere : Window
     private readonly RadioButton _turKlasor;
     private readonly RadioButton _turTumu;
     private readonly StackPanel _boyutTurleri;
+    private readonly StackPanel _tarihler;
+    private readonly StackPanel _boyutlar;
+    private readonly FrameworkElement _filtreSatiri;
+    private readonly Button _sistemDugmesi;
+    private readonly TextBlock _sistemYazi;
+    private readonly TextBlock _kopyaYazi;
+    private readonly Dictionary<string, int[]> _karsilastirmalar = new();
     private readonly Dictionary<Siralama, TextBlock> _basliklar = new();
-    private readonly RadioButton[] _gorunumDugmeleri = new RadioButton[3];
+    private readonly RadioButton[] _gorunumDugmeleri = new RadioButton[4];
     private readonly Dictionary<byte, RadioButton> _turDugmeleri = new();
     private readonly DispatcherTimer _gecikme;
     private readonly DispatcherTimer _durumSaati;
@@ -59,6 +67,14 @@ internal sealed class AnaPencere : Window
     private Dizin? _gosterilenDizin;
     private TimeSpan _sonAramaSuresi;
     private DateTime _sonCanliYenileme = DateTime.MinValue;
+    private int _tarih;
+    private int _boyutSiniri;
+    private bool _sistemGoster;
+    private int _gizliSistem;
+    private List<int[]> _gruplar = new();
+    private Dictionary<int, int> _grupNo = new();
+    private CancellationTokenSource? _karsilastirmaIptal;
+    private string? _karsilastirilan;
 
     public AnaPencere(Merkez merkez)
     {
@@ -122,6 +138,7 @@ internal sealed class AnaPencere : Window
                      (Gorunum.Ara, "Ara", "Adında yazdıkların geçen dosya ve klasörler"),
                      (Gorunum.SonDegisenler, "Son değişenler", "En son kaydedilen ya da değişen dosyaların (Windows'un ve programların kendi dosyaları hariç)"),
                      (Gorunum.YerKaplayanlar, "Yer kaplayanlar", "En büyük dosyalar ya da klasörler"),
+                     (Gorunum.Kopyalar, "Kopyalar", "Aynı ad ve boyuttaki dosyalar; birini seçince grubun içerikleri karşılaştırılır"),
                  })
         {
             var r = Secenek(ad, "gorunum", g == _gorunum, ipucu);
@@ -181,6 +198,56 @@ internal sealed class AnaPencere : Window
         DockPanel.SetDock(gorunumKap, Dock.Left);
         secimSatiri.Children.Add(gorunumKap);
         secimSatiri.Children.Add(sagSecim);
+
+        // ---------- tarih ve boyut (arama görünümünde) ----------
+        _tarihler = new StackPanel { Orientation = Orientation.Horizontal };
+        foreach (var (k, ad) in new[] { (0, "Her zaman"), (1, "Bugün"), (2, "Bu hafta"), (3, "Bu ay"), (4, "Bu yıl") })
+        {
+            var r = Secenek(ad, "tarih", k == 0, k == 0 ? "Değiştirilme tarihine bakılmaz" : "Bu süre içinde değişenler", kucuk: true);
+            var secilen = k;
+            r.Checked += (_, _) =>
+            {
+                _tarih = secilen;
+                Ara();
+            };
+            _tarihler.Children.Add(r);
+        }
+
+        _boyutlar = new StackPanel { Orientation = Orientation.Horizontal };
+        foreach (var (k, ad) in new[] { (0, "Her boyut"), (1, "100 MB+"), (2, "1 GB+") })
+        {
+            var r = Secenek(ad, "boyutSiniri", k == 0, k == 0 ? "Boyuta bakılmaz" : "Bundan büyük dosyalar (klasörler gösterilmez)", kucuk: true);
+            var secilen = k;
+            r.Checked += (_, _) =>
+            {
+                _boyutSiniri = secilen;
+                Ara();
+            };
+            _boyutlar.Children.Add(r);
+        }
+
+        StackPanel Etiketli(string etiket, StackPanel secenekler)
+        {
+            var yazi = Parca.Yazi(etiket, 12.5, "Yazi3");
+            yazi.VerticalAlignment = VerticalAlignment.Center;
+            yazi.Margin = new Thickness(2, 0, 10, 0);
+            var s = new StackPanel { Orientation = Orientation.Horizontal };
+            s.Children.Add(yazi);
+            s.Children.Add(Kap(secenekler));
+            return s;
+        }
+
+        var filtreSatiri = new DockPanel { Margin = new Thickness(0, 0, 0, 12) };
+        var tarihAlani = Etiketli("Değiştirilme", _tarihler);
+        DockPanel.SetDock(tarihAlani, Dock.Left);
+        var boyutAlani = Etiketli("Boyut", _boyutlar);
+        boyutAlani.HorizontalAlignment = HorizontalAlignment.Right;
+        filtreSatiri.Children.Add(tarihAlani);
+        filtreSatiri.Children.Add(boyutAlani);
+        _filtreSatiri = filtreSatiri;
+        var secimAlani = new StackPanel();
+        secimAlani.Children.Add(secimSatiri);
+        secimAlani.Children.Add(filtreSatiri);
 
         // ---------- sonuçlar ----------
         var baslik = new Grid { Margin = new Thickness(10, 0, 14, 0), Height = 34 };
@@ -267,6 +334,23 @@ internal sealed class AnaPencere : Window
         _islemler.Visibility = Visibility.Collapsed;
         _islemler.Margin = new Thickness(0, 0, 14, 0);
         _sonucYazi = Parca.Yazi("", 12.5, "Yazi2");
+        _sistemYazi = Parca.Yazi("", 12.5, "Vurgu");
+        _sistemDugmesi = new Button
+        {
+            Style = Parca.Stil("Sade"),
+            Content = _sistemYazi,
+            Height = 22,
+            Padding = new Thickness(6, 0, 6, 0),
+            Margin = new Thickness(6, 0, 0, 0),
+            Focusable = false,
+            Visibility = Visibility.Collapsed,
+            ToolTip = "Windows'un ve programların kendi dosyaları: Windows, Program Files, AppData, gizli dosyalar, noktayla başlayan klasörler…",
+        };
+        System.Windows.Automation.AutomationProperties.SetName(_sistemDugmesi, "Sistem dosyaları");
+        _sistemDugmesi.Click += (_, _) => SistemDosyalari(!_sistemGoster);
+        _kopyaYazi = Parca.Yazi("", 12.5, "Yazi1");
+        _kopyaYazi.Margin = new Thickness(10, 0, 0, 0);
+        _kopyaYazi.Visibility = Visibility.Collapsed;
         _dizinYazi = Parca.Yazi("", 12.5, "Yazi3");
         _donen = Parca.Donen(12, "Vurgu");
         _donen.Margin = new Thickness(0, 0, 6, 0);
@@ -289,7 +373,13 @@ internal sealed class AnaPencere : Window
         durum.Children.Add(_dizinYazi);
         durum.Children.Add(yenile);
         var solAlt = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        solAlt.Children.Add(_sonucYazi);
+        var sonucSatiri = new StackPanel { Orientation = Orientation.Horizontal };
+        _sonucYazi.VerticalAlignment = VerticalAlignment.Center;
+        _kopyaYazi.VerticalAlignment = VerticalAlignment.Center;
+        sonucSatiri.Children.Add(_sonucYazi);
+        sonucSatiri.Children.Add(_sistemDugmesi);
+        sonucSatiri.Children.Add(_kopyaYazi);
+        solAlt.Children.Add(sonucSatiri);
         solAlt.Children.Add(_secimYazi);
         var alt = new DockPanel { Margin = new Thickness(2, 10, 0, 0), LastChildFill = true, MinHeight = 40 };
         DockPanel.SetDock(durum, Dock.Right);
@@ -304,11 +394,11 @@ internal sealed class AnaPencere : Window
         kok.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         kok.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         Grid.SetRow(kutuAlani, 0);
-        Grid.SetRow(secimSatiri, 1);
+        Grid.SetRow(secimAlani, 1);
         Grid.SetRow(sonucKart, 2);
         Grid.SetRow(alt, 3);
         kok.Children.Add(kutuAlani);
-        kok.Children.Add(secimSatiri);
+        kok.Children.Add(secimAlani);
         kok.Children.Add(sonucKart);
         kok.Children.Add(alt);
         Content = Parca.Cerceve(this, kok, kucult: true, buyut: true);
@@ -359,6 +449,7 @@ internal sealed class AnaPencere : Window
         Closed += (_, _) =>
         {
             _aramaIptal?.Cancel();
+            _karsilastirmaIptal?.Cancel();
             _durumSaati.Stop();
             _canliYenile.Stop();
         };
@@ -420,6 +511,25 @@ internal sealed class AnaPencere : Window
 
     internal void GorunumDugmesi(Gorunum g) => _gorunumDugmeleri[(int)g].IsChecked = true;
 
+    /// <summary>0 her zaman, 1 bugün, 2 bu hafta, 3 bu ay, 4 bu yıl.</summary>
+    internal void TarihSec(int k) => ((RadioButton)_tarihler.Children[k]).IsChecked = true;
+
+    /// <summary>0 her boyut, 1 100 MB+, 2 1 GB+.</summary>
+    internal void BoyutSiniriSec(int k) => ((RadioButton)_boyutlar.Children[k]).IsChecked = true;
+
+    /// <summary>Sistem dosyaları düğmesinin yazısı (görünmüyorsa boş).</summary>
+    internal string SistemMetni => _sistemDugmesi.Visibility == Visibility.Visible ? _sistemYazi.Text : "";
+
+    /// <summary>Kopyalarda seçili grubun içerik karşılaştırması.</summary>
+    internal string KopyaMetni => _kopyaYazi.Text;
+
+    /// <summary>Windows'un ve programların kendi dosyaları aramada ve kopyalarda gösterilsin mi.</summary>
+    internal void SistemDosyalari(bool goster)
+    {
+        _sistemGoster = goster;
+        Ara();
+    }
+
     /// <summary>Program yeniden açılmak istendiğinde (zaten açıkken): arama kutusu seçili olarak öne gelir.</summary>
     internal void AramayaOdaklan()
     {
@@ -477,9 +587,15 @@ internal sealed class AnaPencere : Window
         _gorunum = g;
         ((UIElement)_turler.Tag).Visibility = g == Gorunum.YerKaplayanlar ? Visibility.Collapsed : Visibility.Visible;
         ((UIElement)_boyutTurleri.Tag).Visibility = g == Gorunum.YerKaplayanlar ? Visibility.Visible : Visibility.Collapsed;
-        // Son değişenler yalnızca dosyaları gösterir: "Klasör" seçeneği gizlenir.
-        _turKlasor.Visibility = g == Gorunum.SonDegisenler ? Visibility.Collapsed : Visibility.Visible;
-        if (g == Gorunum.SonDegisenler && _tur == Turler.Klasor)
+        _filtreSatiri.Visibility = g == Gorunum.Ara ? Visibility.Visible : Visibility.Collapsed;
+        _karsilastirmaIptal?.Cancel();
+        _karsilastirilan = null;
+        _kopyaYazi.Text = "";
+        _kopyaYazi.Visibility = g == Gorunum.Kopyalar ? Visibility.Visible : Visibility.Collapsed;
+        // Son değişenler ve kopyalar yalnızca dosyaları gösterir: "Klasör" seçeneği gizlenir.
+        var yalnizDosya = g is Gorunum.SonDegisenler or Gorunum.Kopyalar;
+        _turKlasor.Visibility = yalnizDosya ? Visibility.Collapsed : Visibility.Visible;
+        if (yalnizDosya && _tur == Turler.Klasor)
         {
             _turTumu.IsChecked = true;
         }
@@ -487,14 +603,13 @@ internal sealed class AnaPencere : Window
         (_siralama, _azalan) = g switch
         {
             Gorunum.SonDegisenler => (Siralama.Tarih, true),
-            Gorunum.YerKaplayanlar => (Siralama.Boyut, true),
+            Gorunum.YerKaplayanlar or Gorunum.Kopyalar => (Siralama.Boyut, true),
             _ => (Siralama.Ad, false),
         };
         _ipucu.Text = g switch
         {
-            Gorunum.SonDegisenler => "Süz: ad, .uzantı ya da klasör\\  (boş: hepsi)",
-            Gorunum.YerKaplayanlar => "Süz: ad, .uzantı ya da klasör\\  (boş: hepsi)",
-            _ => "Dosya ya da klasör adı yaz…",
+            Gorunum.Ara => "Dosya ya da klasör adı yaz…",
+            _ => "Süz: ad, .uzantı ya da klasör\\  (boş: hepsi)",
         };
         BasliklariYaz();
         Ara();
@@ -551,6 +666,9 @@ internal sealed class AnaPencere : Window
         var klasorBoyutlari = _klasorBoyutlari;
         var siralama = _siralama;
         var azalan = _azalan;
+        var tarih = _tarih;
+        var boyutSiniri = _boyutSiniri;
+        var sistemGoster = _sistemGoster;
         var ilkTarama = !_merkez.Hazir;
         // Canlı yenilemede seçim aynı öğede kalır. Dizin yenisiyle değiştiyse (tarama bitti) öğe numaraları da değişmiştir: seçili öğe
         // yeni dizinde yoluyla bulunur (eski numarayla aranırsa seçim başka bir dosyaya kayabilirdi).
@@ -559,12 +677,14 @@ internal sealed class AnaPencere : Window
         {
             seciliNo = ReferenceEquals(d, _sonuclar.Dizin) ? sec.No : d.Bul(sec.Yol);
         }
-        if (gorunum == Gorunum.Ara && new Sorgu(metin, tur).Bos && tur == 255)
+        if (gorunum == Gorunum.Ara && new Sorgu(metin, tur).Bos && tur == 255 && tarih == 0 && boyutSiniri == 0)
         {
             _sonuclar.Ayarla(d, Array.Empty<int>());
             _gosterilenDizin = d;
             _gosterilenSurum = surum;
             _sonucYazi.Text = "";
+            _gizliSistem = 0;
+            SistemDugmesiniYaz(gorunum);
             BosGoster(_merkez.Yukleniyor
                 ? "Dizin açılıyor…"
                 : ilkTarama
@@ -576,13 +696,15 @@ internal sealed class AnaPencere : Window
             return;
         }
 
-        if (gorunum == Gorunum.YerKaplayanlar && klasorBoyutlari && ilkTarama)
+        if (((gorunum == Gorunum.YerKaplayanlar && klasorBoyutlari) || gorunum == Gorunum.Kopyalar) && ilkTarama)
         {
             _sonuclar.Ayarla(d, Array.Empty<int>());
             _gosterilenDizin = d;
             _gosterilenSurum = surum;
             _sonucYazi.Text = "";
-            BosGoster("Klasör boyutları diskler tarandıktan sonra gösterilir.");
+            _gizliSistem = 0;
+            SistemDugmesiniYaz(gorunum);
+            BosGoster(gorunum == Gorunum.Kopyalar ? "Kopyalar diskler tarandıktan sonra gösterilir." : "Klasör boyutları diskler tarandıktan sonra gösterilir.");
             SecimDegisti();
             SonArama = Task.CompletedTask;
             return;
@@ -598,12 +720,39 @@ internal sealed class AnaPencere : Window
 
             var q = gorunum switch
             {
-                Gorunum.SonDegisenler => new Sorgu(metin, tur == Turler.Klasor ? (byte)255 : tur, klasorler: false, dosyalar: true),
+                Gorunum.SonDegisenler or Gorunum.Kopyalar => new Sorgu(metin, tur == Turler.Klasor ? (byte)255 : tur, klasorler: false, dosyalar: true),
                 Gorunum.YerKaplayanlar => new Sorgu(metin, 255, klasorler: klasorBoyutlari, dosyalar: !klasorBoyutlari),
-                _ => new Sorgu(metin, tur),
+                _ => new Sorgu(metin, tur) { EnEskiZaman = TarihSiniri(tarih), EnAzBoyut = boyutSiniri switch { 1 => 100L << 20, 2 => 1L << 30, _ => 0 } },
             };
             var sonuc = d.Ara(q, cts.Token);
             cts.Token.ThrowIfCancellationRequested();
+            var gizli = 0;
+            if (gorunum is Gorunum.Ara or Gorunum.Kopyalar && !sistemGoster)
+            {
+                // Windows'un ve programların kendi dosyaları ayrılır (sayısı yazılır; istenirse gösterilir).
+                var onbellek = new Dictionary<int, bool>();
+                var l = new List<int>(sonuc.Length);
+                foreach (var i in sonuc)
+                {
+                    if (Siralayici.Sistem(d, i, onbellek))
+                    {
+                        gizli++;
+                    }
+                    else
+                    {
+                        l.Add(i);
+                    }
+                }
+
+                sonuc = l.ToArray();
+                cts.Token.ThrowIfCancellationRequested();
+            }
+
+            if (gorunum == Gorunum.Kopyalar)
+            {
+                return KopyalariHazirla(d, sonuc, siralama, azalan, cts.Token);
+            }
+
             if (gorunum == Gorunum.SonDegisenler)
             {
                 // Önce en yeniler seçilir (Windows'un ve programların dosyaları hariç), sonra istenen sıraya dizilir.
@@ -627,7 +776,7 @@ internal sealed class AnaPencere : Window
                 sonuc = Siralayici.Sirala(d, sonuc, siralama, azalan, cts.Token);
             }
 
-            return sonuc;
+            return new AramaSonucu(sonuc, gizli);
         }, cts.Token);
         var ui = TaskScheduler.FromCurrentSynchronizationContext();
         SonArama = gorev.ContinueWith(t =>
@@ -644,8 +793,20 @@ internal sealed class AnaPencere : Window
                 return;
             }
 
-            var sonuc = t.Result;
+            var sonuc = t.Result.Sonuc;
             _sonAramaSuresi = saat.Elapsed;
+            _gizliSistem = t.Result.Gizli;
+            _gruplar = t.Result.Gruplar;
+            _grupNo = new Dictionary<int, int>();
+            for (var g = 0; g < _gruplar.Count; g++)
+            {
+                foreach (var i in _gruplar[g])
+                {
+                    _grupNo[i] = g;
+                }
+            }
+
+            SistemDugmesiniYaz(gorunum);
             _sonuclar.Ayarla(d, sonuc);
             _gosterilenDizin = d;
             _gosterilenSurum = surum;
@@ -666,11 +827,21 @@ internal sealed class AnaPencere : Window
             {
                 Gorunum.Ara => Bicim.Sayi(sonuc.Length) + " sonuç · " + saat.Elapsed.TotalSeconds.ToString("0.00", Tr) + " sn",
                 Gorunum.SonDegisenler => "En son değişen " + Bicim.Sayi(sonuc.Length) + " dosya",
+                Gorunum.Kopyalar => Bicim.Sayi(t.Result.GrupSayisi) + " kopya grubu · fazladan " + Bicim.Boyut(t.Result.Fazla) +
+                                    (_gruplar.Count < t.Result.GrupSayisi ? " · en büyük " + Bicim.Sayi(_gruplar.Count) + " grup gösteriliyor" : ""),
                 _ => "En büyük " + Bicim.Sayi(sonuc.Length) + (klasorBoyutlari ? " klasör" : " dosya"),
             };
             if (sonuc.Length == 0)
             {
-                BosGoster(_merkez.Yukleniyor ? "Dizin açılıyor…" : ilkTarama ? "Henüz bulunamadı; diskler taranıyor…" : "Sonuç yok.");
+                BosGoster(_merkez.Yukleniyor
+                    ? "Dizin açılıyor…"
+                    : ilkTarama
+                        ? "Henüz bulunamadı; diskler taranıyor…"
+                        : gorunum == Gorunum.Kopyalar
+                            ? "Aynı ad ve boyutta dosya yok."
+                            : _gizliSistem > 0
+                                ? "Sonuç yok; " + Bicim.Sayi(_gizliSistem) + " sistem dosyası gizli.\nGörmek için alttaki \"göster\"e tıkla."
+                                : "Sonuç yok.");
             }
             else
             {
@@ -687,6 +858,161 @@ internal sealed class AnaPencere : Window
         _bosKutu.Visibility = metin is null ? Visibility.Collapsed : Visibility.Visible;
     }
 
+    /// <summary>Aramanın sonucu: gösterilecek öğeler, ayrılan sistem dosyası sayısı; kopyalarda gruplar.</summary>
+    private sealed class AramaSonucu
+    {
+        public AramaSonucu(int[] sonuc, int gizli, List<int[]>? gruplar = null, int grupSayisi = 0, long fazla = 0)
+        {
+            Sonuc = sonuc;
+            Gizli = gizli;
+            Gruplar = gruplar ?? new List<int[]>();
+            GrupSayisi = grupSayisi;
+            Fazla = fazla;
+        }
+
+        public int[] Sonuc { get; }
+
+        public int Gizli { get; }
+
+        /// <summary>Gösterilen gruplar (üyeleri sırasıyla).</summary>
+        public List<int[]> Gruplar { get; }
+
+        public int GrupSayisi { get; }
+
+        /// <summary>Bütün grupların fazladan kapladığı yer: boyut × (dosya sayısı − 1).</summary>
+        public long Fazla { get; }
+    }
+
+    /// <summary>
+    /// Kopya grupları: seçilen sütuna göre sıralı (öntanımlı: fazladan kapladıkları yer, büyükten), grubun dosyaları klasörlerine göre.
+    /// Gruplar bölünmeden en çok <see cref="SinirliListe"/> satır.
+    /// </summary>
+    private static AramaSonucu KopyalariHazirla(Dizin d, int[] aday, Siralama siralama, bool azalan, CancellationToken iptal)
+    {
+        var gruplar = Kopyalar.Bul(d, aday, iptal);
+        long Fazla(int[] g) => d.Boyut[g[0]] * (g.Length - 1);
+        var sirali = (siralama switch
+        {
+            Siralama.Ad => gruplar.OrderBy(g => d.KatAd(g[0]), StringComparer.Ordinal),
+            Siralama.Klasor => gruplar.OrderBy(g => g.Select(i => Katlama.Kat(d.Yol(d.Ust[i]))).OrderBy(y => y, StringComparer.Ordinal).First(), StringComparer.Ordinal),
+            Siralama.Tarih => gruplar.OrderBy(g => g.Max(i => d.Zaman[i])),
+            _ => (IEnumerable<int[]>)gruplar.OrderBy(Fazla),
+        }).ToList();
+        if (azalan)
+        {
+            sirali.Reverse();
+        }
+
+        var satirlar = new List<int>();
+        var gosterilen = new List<int[]>();
+        foreach (var g in sirali)
+        {
+            if (satirlar.Count > 0 && satirlar.Count + g.Length > SinirliListe)
+            {
+                break;
+            }
+
+            var uyeler = Siralayici.Sirala(d, g, Siralama.Klasor, false, iptal);
+            satirlar.AddRange(uyeler);
+            gosterilen.Add(uyeler);
+        }
+
+        return new AramaSonucu(satirlar.ToArray(), 0, gosterilen, gruplar.Count, gruplar.Sum(Fazla));
+    }
+
+    /// <summary>Tarih seçeneğinin başlangıcı (FILETIME, UTC): bugün, bu hafta (pazartesiden), bu ay, bu yıl; 0: tarihe bakılmaz.</summary>
+    private static long TarihSiniri(int k)
+    {
+        var bugun = DateTime.Today;
+        return k switch
+        {
+            1 => bugun.ToFileTime(),
+            2 => bugun.AddDays(-(((int)bugun.DayOfWeek + 6) % 7)).ToFileTime(),
+            3 => new DateTime(bugun.Year, bugun.Month, 1, 0, 0, 0, DateTimeKind.Local).ToFileTime(),
+            4 => new DateTime(bugun.Year, 1, 1, 0, 0, 0, DateTimeKind.Local).ToFileTime(),
+            _ => 0,
+        };
+    }
+
+    private void SistemDugmesiniYaz(Gorunum g)
+    {
+        var gorunsun = g == Gorunum.Kopyalar || (g == Gorunum.Ara && (_sistemGoster || _gizliSistem > 0));
+        _sistemDugmesi.Visibility = gorunsun ? Visibility.Visible : Visibility.Collapsed;
+        _sistemYazi.Text = _sistemGoster
+            ? "sistem dosyaları gösteriliyor · gizle"
+            : g == Gorunum.Kopyalar
+                ? "sistem dosyaları gizli · göster"
+                : Bicim.Sayi(_gizliSistem) + " sistem dosyası gizli · göster";
+    }
+
+    /// <summary>Kopyalarda seçili dosyanın grubu: içerikler (bir kez) karşılaştırılır, sonuç alta yazılır.</summary>
+    private void KopyaGrubunuDenetle(SonucSatiri? s)
+    {
+        if (s is null || !_grupNo.TryGetValue(s.No, out var g) || g >= _gruplar.Count || _sonuclar.Dizin is not { } d)
+        {
+            _kopyaYazi.Text = "";
+            return;
+        }
+
+        var grup = _gruplar[g];
+        var yollar = grup.Select(i => d.Yol(i)).ToArray();
+        var anahtar = string.Join("\n", yollar) + "\n" + string.Join(",", grup.Select(i => d.Boyut[i].ToString(CultureInfo.InvariantCulture) + "@" + d.Zaman[i].ToString(CultureInfo.InvariantCulture)));
+        var bas = "Seçili grup, " + Bicim.Sayi(grup.Length) + " dosya: ";
+        if (_karsilastirmalar.TryGetValue(anahtar, out var bilinen))
+        {
+            _kopyaYazi.Text = bas + Kopyalar.Yazi(bilinen);
+            return;
+        }
+
+        if (_karsilastirilan == anahtar)
+        {
+            return;
+        }
+
+        _karsilastirmaIptal?.Cancel();
+        var cts = new CancellationTokenSource();
+        _karsilastirmaIptal = cts;
+        _karsilastirilan = anahtar;
+        _kopyaYazi.Text = bas + "içerikler karşılaştırılıyor…";
+        var son = -1;
+        var gorev = Task.Run(() => Kopyalar.Karsilastir(yollar, o =>
+        {
+            var yuzde = (int)(o * 100);
+            if (yuzde != son && yuzde < 100)
+            {
+                son = yuzde;
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (!cts.IsCancellationRequested)
+                    {
+                        _kopyaYazi.Text = bas + "içerikler karşılaştırılıyor… %" + yuzde.ToString(CultureInfo.InvariantCulture);
+                    }
+                }));
+            }
+        }, cts.Token), cts.Token);
+        KopyaKarsilastirma = gorev.ContinueWith(t =>
+        {
+            if (cts.IsCancellationRequested || t.IsCanceled)
+            {
+                return;
+            }
+
+            _karsilastirilan = null;
+            if (t.IsFaulted)
+            {
+                Gunluk.Hata("Kopya karşılaştırma", t.Exception!.GetBaseException());
+                _kopyaYazi.Text = bas + "karşılaştırılamadı.";
+                return;
+            }
+
+            _karsilastirmalar[anahtar] = t.Result;
+            _kopyaYazi.Text = bas + Kopyalar.Yazi(t.Result);
+        }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.FromCurrentSynchronizationContext());
+    }
+
+    /// <summary>Son içerik karşılaştırmasının bitmesini beklemek için (denetimler).</summary>
+    internal Task KopyaKarsilastirma { get; private set; } = Task.CompletedTask;
+
     // ------------------------------------------------------------------ seçim ve işlemler
 
     private SonucSatiri? Secili => _liste.SelectedItem as SonucSatiri;
@@ -697,6 +1023,10 @@ internal sealed class AnaPencere : Window
         _islemler.Visibility = s is null ? Visibility.Collapsed : Visibility.Visible;
         _secimYazi.Text = s?.Yol ?? "";
         _secimYazi.ToolTip = s?.Yol;
+        if (_gorunum == Gorunum.Kopyalar)
+        {
+            KopyaGrubunuDenetle(s);
+        }
     }
 
     private void SeciliyiAc()

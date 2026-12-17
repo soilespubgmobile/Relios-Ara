@@ -79,6 +79,12 @@ internal sealed class Sorgu
 
     public char[][] Uzantilar { get; }
 
+    /// <summary>Bu andan (FILETIME, UTC) önce değişenler gösterilmez; 0: tarihe bakılmaz.</summary>
+    public long EnEskiZaman { get; set; }
+
+    /// <summary>Bundan küçük dosyalar ve bütün klasörler gösterilmez; 0: boyuta bakılmaz.</summary>
+    public long EnAzBoyut { get; set; }
+
     /// <summary>Ters bölü içeren kelimeler (katlanmış): öğenin tam yolunda geçmeli (klasörde sonuna "\" eklenir).</summary>
     public string[] Yollar { get; }
 
@@ -198,6 +204,13 @@ internal sealed class Dizin
     public int Canli { get; private set; }
 
     public DateTime OlusturmaUtc { get; set; } = DateTime.UtcNow;
+
+    /// <summary>Katlanmış ad (büyük / küçük harf ve Türkçe harf farkı gözetilmeden karşılaştırmak için).</summary>
+    internal string KatAd(int i)
+    {
+        var kat = KatHavuz;
+        return new string(kat, AdBas[i], AdUzun[i]);
+    }
 
     /// <summary>Kayıttan okunan yarım dizinde (ilk tarama bitmeden kapatılmış) taranmayı bekleyen klasörler; tamam dizinde null.</summary>
     internal int[]? Bekleyen { get; set; }
@@ -592,7 +605,10 @@ internal sealed class Dizin
         var adUzun = AdUzun;
         var ust = Ust;
         var kat = KatHavuz;
+        var boyut = Boyut;
+        var zaman = Zaman;
         n = Math.Min(n, Math.Min(Math.Min(bayrak.Length, tur.Length), Math.Min(Math.Min(adBas.Length, adUzun.Length), ust.Length)));
+        n = Math.Min(n, Math.Min(boyut.Length, zaman.Length));
         const int Dilim = 1 << 15;
         var dilimSayisi = (n + Dilim - 1) / Dilim;
         var sonuclar = new List<int>[dilimSayisi];
@@ -621,6 +637,11 @@ internal sealed class Dizin
                 }
 
                 if (q.Tur != 255 && tur[i] != q.Tur)
+                {
+                    continue;
+                }
+
+                if ((q.EnAzBoyut > 0 && (klasor || boyut[i] < q.EnAzBoyut)) || (q.EnEskiZaman != 0 && zaman[i] < q.EnEskiZaman))
                 {
                     continue;
                 }
