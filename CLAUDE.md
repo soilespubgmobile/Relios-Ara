@@ -34,8 +34,18 @@ Kullanıcıyla her zaman Türkçe konuş. Kısa ve doğrudan ol. Depo herkese a�
    denetimine ayrı klasörde (`Relios Ara Ek <ek>`: deneme klasörünün toplamı değişmesin) sistem, tarih (beklenen dosyanın tarihinden),
    100 MB+, kopyalar (3 dosya, 2'si aynı) ve bütün disklerde kopyalar; ekran görüntüleri `10-tarih-boyut`, `11-kopyalar`.
 
-**Yapılacaklar:** (1) bu commit'in CI koşusuna bak (canlı izleme); düşen varsa `HATA |`; yeşilse exe'yi win10 günlüğünden `yerel/ci_al.py`
-ile çıkar, SHA denetle, kullanıcıya ver, ekran görüntülerine (10, 11) bak. (2) Yayın onayı bekleniyor.
+**Sonuç (05:30): 3e27fae, CI 49952313260 iki Windows'ta yeşil** (GitHub sırası yüzünden 20 dk geç başladı): birim 188 + 188, dizin 53,
+pencere 63 (yeni denetimlerin hepsi; bütün disklerde kopyalar 564 ms: 37.813 grup, fazladan 2,2 GB, en büyük 204 grup gösterildi), açılış
+tamam. Exe 291.840 bayt, SHA-256 `8ef4a136…218026ec2` (kullanıcıya VERİLMEDİ: aşağıdaki düzeltme var). `10-tarih-boyut` düzgün;
+**`11-kopyalar`da hata:** karşılaştırma sonucu alt çubuğun ilk satırına sığmıyor, "Seçili grup, 3 dosya: i" diye kesiliyordu.
+**Düzeltme (bu commit):** sonuç ikinci satırda, seçili yolun yerinde (`KopyaYazisi`; yol ve yazının tamamı ipucunda; `_secimYazi` artık "…"
+ile kısalır); seçim gruptan çıkınca süren karşılaştırma bırakılır. Tip denetiminden geçti; GitHub sonucu GÖRÜLMEDİ.
+
+**Yayın:** kullanıcı 04:42'de Kırp ve Ara için main + 1.0.0 onayı verdi (Kırp notu). GitHub yayınını bu oturum açamıyor (403); kullanıcı
+açıyor. **Yapılacaklar:** (1) bu commit'in CI'ı yeşilse: exe'yi win10 günlüğünden çıkar (koşu sürerken `gh run view --log` vermez:
+`gh api repos/soilespubgmobile/Relios-Ara/actions/jobs/<iş>/logs`), ekran görüntüleri yalnızca win11 işinin günlüğünde; `11-kopyalar`a bak.
+(2) Ara'nın main'ini aç (`git push origin HEAD:refs/heads/main`), kullanıcıya `Relios-Ara-1.0.0.exe` + sürüm notu ver (etiket `v1.0.0`,
+hedef `main`, başlık "Relios Ara 1.0.0").
 
 ## DEVİR (16 Aralık 2026, 22:05): önce Relios-k-rp'nin CLAUDE.md'sindeki DEVİR bölümünü oku
 21:22 kullanıcı: "Ara için hata var mı, eklenecek ya da mantıklı önerin var mı". İnceleme: 4 hata, 4 öneri (a joker / tırnak, b yarım

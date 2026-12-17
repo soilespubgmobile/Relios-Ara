@@ -48,7 +48,6 @@ internal sealed class AnaPencere : Window
     private readonly FrameworkElement _filtreSatiri;
     private readonly Button _sistemDugmesi;
     private readonly TextBlock _sistemYazi;
-    private readonly TextBlock _kopyaYazi;
     private readonly Dictionary<string, int[]> _karsilastirmalar = new();
     private readonly Dictionary<Siralama, TextBlock> _basliklar = new();
     private readonly RadioButton[] _gorunumDugmeleri = new RadioButton[4];
@@ -324,6 +323,7 @@ internal sealed class AnaPencere : Window
 
         // ---------- alt çubuk ----------
         _secimYazi = Parca.Yazi("", 12.5, "Yazi3");
+        _secimYazi.TextTrimming = TextTrimming.CharacterEllipsis;
         var ac = Parca.Dugme("Aç", "KucukBirincil", (_, _) => SeciliyiAc(), Parca.SAc);
         ac.ToolTip = "Varsayılan programla aç (Enter, çift tık)";
         var klasor = Parca.Dugme("Klasörünü aç", "KucukIkincil", (_, _) => SeciliKlasor(), Parca.SKlasor);
@@ -348,9 +348,6 @@ internal sealed class AnaPencere : Window
         };
         System.Windows.Automation.AutomationProperties.SetName(_sistemDugmesi, "Sistem dosyaları");
         _sistemDugmesi.Click += (_, _) => SistemDosyalari(!_sistemGoster);
-        _kopyaYazi = Parca.Yazi("", 12.5, "Yazi1");
-        _kopyaYazi.Margin = new Thickness(10, 0, 0, 0);
-        _kopyaYazi.Visibility = Visibility.Collapsed;
         _dizinYazi = Parca.Yazi("", 12.5, "Yazi3");
         _donen = Parca.Donen(12, "Vurgu");
         _donen.Margin = new Thickness(0, 0, 6, 0);
@@ -375,10 +372,8 @@ internal sealed class AnaPencere : Window
         var solAlt = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         var sonucSatiri = new StackPanel { Orientation = Orientation.Horizontal };
         _sonucYazi.VerticalAlignment = VerticalAlignment.Center;
-        _kopyaYazi.VerticalAlignment = VerticalAlignment.Center;
         sonucSatiri.Children.Add(_sonucYazi);
         sonucSatiri.Children.Add(_sistemDugmesi);
-        sonucSatiri.Children.Add(_kopyaYazi);
         solAlt.Children.Add(sonucSatiri);
         solAlt.Children.Add(_secimYazi);
         var alt = new DockPanel { Margin = new Thickness(2, 10, 0, 0), LastChildFill = true, MinHeight = 40 };
@@ -521,7 +516,7 @@ internal sealed class AnaPencere : Window
     internal string SistemMetni => _sistemDugmesi.Visibility == Visibility.Visible ? _sistemYazi.Text : "";
 
     /// <summary>Kopyalarda seçili grubun içerik karşılaştırması.</summary>
-    internal string KopyaMetni => _kopyaYazi.Text;
+    internal string KopyaMetni => _gorunum == Gorunum.Kopyalar ? _secimYazi.Text : "";
 
     /// <summary>Windows'un ve programların kendi dosyaları aramada ve kopyalarda gösterilsin mi.</summary>
     internal void SistemDosyalari(bool goster)
@@ -590,8 +585,6 @@ internal sealed class AnaPencere : Window
         _filtreSatiri.Visibility = g == Gorunum.Ara ? Visibility.Visible : Visibility.Collapsed;
         _karsilastirmaIptal?.Cancel();
         _karsilastirilan = null;
-        _kopyaYazi.Text = "";
-        _kopyaYazi.Visibility = g == Gorunum.Kopyalar ? Visibility.Visible : Visibility.Collapsed;
         // Son değişenler ve kopyalar yalnızca dosyaları gösterir: "Klasör" seçeneği gizlenir.
         var yalnizDosya = g is Gorunum.SonDegisenler or Gorunum.Kopyalar;
         _turKlasor.Visibility = yalnizDosya ? Visibility.Collapsed : Visibility.Visible;
@@ -950,7 +943,9 @@ internal sealed class AnaPencere : Window
     {
         if (s is null || !_grupNo.TryGetValue(s.No, out var g) || g >= _gruplar.Count || _sonuclar.Dizin is not { } d)
         {
-            _kopyaYazi.Text = "";
+            // Seçim gruptan çıktı: süren karşılaştırma bırakılır (sonucu başka bir satırın altına yazılmasın).
+            _karsilastirmaIptal?.Cancel();
+            _karsilastirilan = null;
             return;
         }
 
@@ -960,12 +955,13 @@ internal sealed class AnaPencere : Window
         var bas = "Seçili grup, " + Bicim.Sayi(grup.Length) + " dosya: ";
         if (_karsilastirmalar.TryGetValue(anahtar, out var bilinen))
         {
-            _kopyaYazi.Text = bas + Kopyalar.Yazi(bilinen);
+            KopyaYazisi(bas + Kopyalar.Yazi(bilinen));
             return;
         }
 
         if (_karsilastirilan == anahtar)
         {
+            KopyaYazisi(bas + "içerikler karşılaştırılıyor…");
             return;
         }
 
@@ -973,7 +969,7 @@ internal sealed class AnaPencere : Window
         var cts = new CancellationTokenSource();
         _karsilastirmaIptal = cts;
         _karsilastirilan = anahtar;
-        _kopyaYazi.Text = bas + "içerikler karşılaştırılıyor…";
+        KopyaYazisi(bas + "içerikler karşılaştırılıyor…");
         var son = -1;
         var gorev = Task.Run(() => Kopyalar.Karsilastir(yollar, o =>
         {
@@ -985,7 +981,7 @@ internal sealed class AnaPencere : Window
                 {
                     if (!cts.IsCancellationRequested)
                     {
-                        _kopyaYazi.Text = bas + "içerikler karşılaştırılıyor… %" + yuzde.ToString(CultureInfo.InvariantCulture);
+                        KopyaYazisi(bas + "içerikler karşılaştırılıyor… %" + yuzde.ToString(CultureInfo.InvariantCulture));
                     }
                 }));
             }
@@ -1001,13 +997,20 @@ internal sealed class AnaPencere : Window
             if (t.IsFaulted)
             {
                 Gunluk.Hata("Kopya karşılaştırma", t.Exception!.GetBaseException());
-                _kopyaYazi.Text = bas + "karşılaştırılamadı.";
+                KopyaYazisi(bas + "karşılaştırılamadı.");
                 return;
             }
 
             _karsilastirmalar[anahtar] = t.Result;
-            _kopyaYazi.Text = bas + Kopyalar.Yazi(t.Result);
+            KopyaYazisi(bas + Kopyalar.Yazi(t.Result));
         }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.FromCurrentSynchronizationContext());
+    }
+
+    /// <summary>Kopyalarda seçili satırın altına (yolun yerine) grubun karşılaştırması; ipucunda yol ve yazının tamamı.</summary>
+    private void KopyaYazisi(string metin)
+    {
+        _secimYazi.Text = metin;
+        _secimYazi.ToolTip = (Secili?.Yol is { } yol ? yol + "\n" : "") + metin;
     }
 
     /// <summary>Son içerik karşılaştırmasının bitmesini beklemek için (denetimler).</summary>
