@@ -17,7 +17,7 @@ Kullanıcıyla her zaman Türkçe konuş. Kısa ve doğrudan ol. Depo herkese a�
 satır satır okundu. Düzeltmeler 1.0.1 (sürüm kuralı); yeni çalışma dalı `surum-1.0.1` (main'den; iş akışı artık `surum-*` dallarında da
 çalışır). **main'e dokunulmadı; 1.0.1'in main'i ve yayını için kullanıcının onayı gerekir.**
 
-**Bu commit: tip denetimi ve Linux'ta 172 / 172 (`yerel/harness`). GitHub sonucu GÖRÜLMEDİ.**
+**bcdcca5: tip denetimi ve Linux'ta 172 / 172 (`yerel/harness`); GitHub sonucu aşağıda.**
 1. **Her tarama bitiminde pencere donabiliyordu (gerçek hata):** tarama bitince dizin kaydedilir; `Kayit.Kaydet` dizinin kilidini sıkıştırma
    boyunca (1-4 sn) tutuyordu. Bir satır seçiliyken canlı yenileme seçili öğeyi yeni dizinde arar (`AnaPencere.Ara` → `d.Bul` →
    `CocuklariAl`, kilit): pencere kayıt bitene kadar donuyordu (açılıştaki denetim, F5, taşan bildirim). Şimdi kilitte yalnızca o anki hâl
@@ -43,12 +43,26 @@ satır satır okundu. Düzeltmeler 1.0.1 (sürüm kuralı); yeni çalışma dal�
 - İncelenip sorun bulunmayanlar: arama (kilitsiz okuma, dizilerin büyümesi, joker, uzantı, klasör ipucu), tarama ve yarım kayıt, canlı
   güncelleme (taşma, tarama sırasında gelenler), kayıt biçimi, tek pencere, açma / klasörde gösterme / pano / sürükleme, tarih ve boyut
   süzgeci, kopya grupları ve karşılaştırma iptali.
-- Bilinen, düzeltilmedi (kullanıcıya söylenmedi, düşük önem): öznitelik değişikliği (gizle / göster) açıkken dizine yansımaz (bildirimde
-  öznitelik yok; açılıştaki denetimde düzelir); bir klasördeki on binlerce dosya tek tek silinince `Dizin.Sil` her biri için üst listeden
-  doğrusal çıkarır (saniyeler süren arka plan işi); yer kaplayanlar dosya görünümünde pagefile.sys gibi sistem dosyaları da çıkar (tasarım).
-- **Yapılacaklar:** (1) CI'a ~30 dk sonra bak (`gh api repos/soilespubgmobile/Relios-Ara/actions/runs?branch=surum-1.0.1`). (2) Yeşilse exe'yi
-  win10 günlüğünden çıkar (`yerel/ci_al.py`, python3 -I), win11 günlüğünde ekran görüntülerine bak, kullanıcıya `Relios-Ara-1.0.1.exe` ver,
-  bulguları kısaca anlat, 1.0.1 için main + yayın onayını sor (1.0.0 yayını açılmadıysa doğrudan 1.0.1 açılabilir).
+- Bilinen, tasarım: yer kaplayanlar dosya görünümünde pagefile.sys gibi sistem dosyaları da çıkar.
+
+**bcdcca5'in CI'ı (50132907864):** win11 yeşil (birim 192 + 192, dizin 54, pencere 65, açılış tamam; yeni denetimlerin hepsi: kayıt
+sırasında en uzun bekleme 1,6 ms, 8.3 "ALTKLA~1" yenilendi, liste kaydırmada 135.812 sonuçla "satır seçili"). win10 yalnızca makine
+yavaşlığından düştü: "bütün diskler tarandı" 900 sn'de bitmedi (1,06 milyon öğe; aynı makine sabah 597 sn'de 1,83 milyon), pencere
+denetimindeki aynı bekleme de; ardından gelen 13 pencere denetimi bu yüzden düştü. Yeni denetimler ve açılış denetimi orada da geçti.
+
+**23:02 kullanıcı: "sorunsuz kusursuz stabil olmalı", "ve çevrimdışı", "ağ kodu olmasın".** Bu yüzden düşük önemli diye bırakılan iki
+kusur da 1.0.1'e alındı (bu commit; tip denetimi ve Linux'ta 175 / 175):
+7. **Gizleme / gösterme açıkken dizine yansımıyordu:** bildirimde öznitelik yoktu; şimdi `NotifyFilters.Attributes` ve `KlasoruYenile` gizli
+   işaretini günceller (`Dizin.GizliGuncelle`). Birim (Windows listesi yerine verilen listeyle) ve dizin denetimi (dosya gizlenir, gösterilir).
+8. **Çok dosya birden silinince:** `KlasoruYenile` Windows'ta artık olmayanları tek tek siliyordu (her biri üst listeyi baştan tarar);
+   şimdi bir kerede (`Dizin.Sil(ust, cocuklar)`, liste bir kez süzülür). 100.000 dosya: 39 ms (tek tek .NET 10'da 489 ms; .NET
+   Framework'te daha yavaş). Denetim: 2 sn'den az.
+- Yavaş GitHub makinesi için: tam tarama beklemesi dizin denetiminde 30 dk, pencerede 25 dk; adım sınırları 50 / 40 dk, iş 150 dk.
+- Ağ kodu: her koşuda iki ayrı denetim var (kaynak taraması `kaynak.ps1`; derlenmiş exe'de ağ türü / kitaplığı yok: `AgKoduYok`). 1.0.1'in
+  yeni kodu yalnızca yerel dosya sistemi çağrısı ekledi (GetLongPathNameW).
+- **Yapılacaklar:** (1) bu commit'in CI'ına ~30-40 dk sonra bak (`gh api repos/soilespubgmobile/Relios-Ara/actions/runs?branch=surum-1.0.1`).
+  (2) Yeşilse exe'yi win10 günlüğünden çıkar (`yerel/ci_al.py`, python3 -I), win11 günlüğünde ekran görüntülerine bak, kullanıcıya
+  `Relios-Ara-1.0.1.exe` ver, bulguları kısaca anlat. 1.0.1 için main + yayın onayı soruldu (22:07 ve 22:58), yanıt yok: onaysız main'e dokunma.
 
 ## DEVİR (17 Aralık 2026, 04:50): önce bunu, sonra aşağıdaki 22:05'i oku
 17 Aralık 01:06 kullanıcı: "başka var mı fikrin, kesin işimize yarar dediğin". Üç öneri sunuldu; 04:25: **"hepsini ekle"**. Yayın onayı

@@ -368,6 +368,18 @@ internal static class DizinDenetimleri
         File.Delete(buyukHarf);
         r.Dogru(Bekle(() => Bul(buyukHarf) < 0, 10000), "canlı: dosya silindi");
 
+        // Gizleme / gösterme (yalnızca öznitelik değişir): aramadaki sistem dosyası süzgeci için işaret hemen güncellenmeli.
+        var gizlenen = Yol("gizlenecek dosya.txt");
+        File.WriteAllText(gizlenen, "g");
+        bool Gizli() => Bul(gizlenen) is var g && g >= 0 && (m.Dizin.Bayrak[g] & Dizin.BayrakGizli) != 0;
+        r.Dogru(Bekle(() => Bul(gizlenen) >= 0 && !Gizli(), 10000), "canlı: gizlenecek dosya eklendi");
+        File.SetAttributes(gizlenen, FileAttributes.Hidden);
+        r.Dogru(Bekle(Gizli, 10000), "canlı: dosya gizlendi, dizinde işaretlendi");
+        File.SetAttributes(gizlenen, FileAttributes.Normal);
+        r.Dogru(Bekle(() => Bul(gizlenen) >= 0 && !Gizli(), 10000), "canlı: dosya gösterildi, işaret kalktı");
+        File.Delete(gizlenen);
+        r.Dogru(Bekle(() => Bul(gizlenen) < 0, 10000), "canlı: gizlenen dosya silindi");
+
         // Çok sayıda değişiklik arka arkaya (bildirim tamponu taşarsa disk yeniden taranır): sonunda dizin diskle aynı olmalı.
         var cok = Yol("Çok2");
         Directory.CreateDirectory(cok);
@@ -415,7 +427,8 @@ internal static class DizinDenetimleri
         var baslangic = DateTime.UtcNow;
         var saat = Stopwatch.StartNew();
         _ = m.Baslat(kayittanYukle: false, kaydet: false);
-        var bitti = Bekle(() => m.Hazir && !m.Taraniyor, 15 * 60000);
+        // GitHub'ın makinesi bazen diski çok yavaş okur (bir koşuda 15 dk'da 1,8 milyon öğenin ancak 1 milyonu): bekleme buna göre.
+        var bitti = Bekle(() => m.Hazir && !m.Taraniyor, 30 * 60000);
         r.Dogru(bitti, "bütün diskler tarandı: " + Bicim.Sayi(m.Dizin.Sayi) + " öğe, " + (saat.ElapsedMilliseconds / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) + " sn");
         if (!bitti)
         {

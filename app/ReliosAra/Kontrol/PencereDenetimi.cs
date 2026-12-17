@@ -164,7 +164,7 @@ internal static partial class Denetimler
         r.Dogru(w.BosMetni.Contains("ilk kez taranıyor") || m.Hazir, "ilk açılış: tarama sürerken bilgi yazısı (" + w.BosMetni.Replace("\n", " ") + ")");
         Resim(r, w, ekran, "01-ilk-tarama");
         await YazAsync(w, "radeneme");
-        r.Dogru(await Bekle(() => m.Hazir && !m.Taraniyor, 15 * 60000), "bütün diskler tarandı (" + Bicim.Sayi(m.Dizin.Sayi) + " öğe)");
+        r.Dogru(await Bekle(() => m.Hazir && !m.Taraniyor, 25 * 60000), "bütün diskler tarandı (" + Bicim.Sayi(m.Dizin.Sayi) + " öğe)");
         await Task.Delay(800);
 
         await YazAsync(w, "");

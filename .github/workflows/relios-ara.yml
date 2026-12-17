@@ -26,7 +26,7 @@ jobs:
             ad: Windows 10 benzeri (windows-2022)
             kisa: win10
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    timeout-minutes: 150
     defaults:
       run:
         shell: pwsh
@@ -89,7 +89,7 @@ jobs:
         run: |
           . ./.github/scripts/calistir.ps1
           $r = Join-Path $PWD 'dizin.txt'
-          $kod = Calistir @('--dizin-kontrol', $r) $r 30
+          $kod = Calistir @('--dizin-kontrol', $r) $r 50
           if ($kod -ne 0) { "HATA: dizin denetiminde hata (kod $kod)"; exit 1 }
 
       - name: Pencere denetimi (uçtan uca, ekran görüntüleri)
@@ -97,7 +97,7 @@ jobs:
         run: |
           . ./.github/scripts/calistir.ps1
           $r = Join-Path $PWD 'pencere.txt'
-          $kod = Calistir @('--pencere-kontrol', $r, '--ekran', (Join-Path $PWD 'ekran')) $r 30
+          $kod = Calistir @('--pencere-kontrol', $r, '--ekran', (Join-Path $PWD 'ekran')) $r 40
           Get-ChildItem ekran -ErrorAction SilentlyContinue | ForEach-Object { "{0,-40} {1,10:N0} bayt" -f $_.Name, $_.Length }
           if ($kod -ne 0) { "HATA: pencere denetiminde hata (kod $kod)"; exit 1 }
 

@@ -407,7 +407,8 @@ internal sealed class Merkez : IDisposable
                 {
                     IncludeSubdirectories = true,
                     InternalBufferSize = 64 * 1024,
-                    NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.Size | NotifyFilters.LastWrite,
+                    // Öznitelik: dosya ya da klasör gizlenince / gösterilince (aramadaki sistem dosyası süzgeci bunu hemen görsün).
+                    NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.Size | NotifyFilters.LastWrite | NotifyFilters.Attributes,
                 };
                 w.Created += (_, e) => Bildir(e.FullPath);
                 w.Deleted += (_, e) => Bildir(e.FullPath);
@@ -635,6 +636,14 @@ internal sealed class Merkez : IDisposable
                     degisti = true;
                 }
 
+                // Gizlendi ya da gösterildi: aramadaki sistem dosyası süzgeci bu işarete bakar.
+                var gizli = (Dizin.BayrakOzellikten(o.Klasor, o.Ozellik) & Dizin.BayrakGizli) != 0;
+                if (gizli != ((d.Bayrak[c] & Dizin.BayrakGizli) != 0))
+                {
+                    d.GizliGuncelle(c, gizli);
+                    degisti = true;
+                }
+
                 continue;
             }
 
@@ -654,9 +663,10 @@ internal sealed class Merkez : IDisposable
             degisti = true;
         }
 
-        foreach (var c in eski.Values)
+        if (eski.Count > 0)
         {
-            d.Sil(c);
+            // Windows'ta artık olmayanlar bir kerede silinir (çok dosya birden silinince de hızlı).
+            d.Sil(i, eski.Values);
             degisti = true;
         }
 

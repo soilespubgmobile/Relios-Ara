@@ -20,7 +20,57 @@ internal static class BirimDenetimleri
         KayitDenetimi(r);
         BicimDenetimi(r);
         SuzgecVeKopyaDenetimi(r);
+        CanliYenilemeDenetimi(r);
         EszamanliDenetim(r);
+    }
+
+    /// <summary>
+    /// Canlı güncellemenin klasör karşılaştırması (Windows'un listesi yerine verilen listeyle): gizlenen / gösterilen dosyanın işareti
+    /// güncellenir; Windows'ta artık olmayan çok sayıda dosya bir kerede ve hızla silinir.
+    /// </summary>
+    private static void CanliYenilemeDenetimi(Rapor r)
+    {
+        var d = new Dizin(1 << 17, 1 << 22);
+        var c = d.Ekle(-1, "C:", true, 0, 0, 0x10);
+        var kl = d.Ekle(c, "Kl", true, 0, 5, 0x10);
+        d.Ekle(kl, "gizlenecek.txt", false, 1, 1, 0x20);
+        d.Ekle(kl, "gösterilecek.txt", false, 1, 1, 0x22);
+        d.Ekle(kl, "kalacak.txt", false, 1, 1, 0x20);
+        for (var i = 0; i < 100_000; i++)
+        {
+            d.Ekle(kl, "silinecek " + i.ToString(CultureInfo.InvariantCulture) + ".tmp", false, 1, 1, 0x20);
+        }
+
+        var onceki = Tarayici.ListeleYerine;
+        Tarayici.ListeleYerine = (yol, hedef) =>
+        {
+            if (!string.Equals(yol.TrimEnd('\\'), "C:\\Kl", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            hedef.Add(new Oge("gizlenecek.txt", 0x22, 1, 1));
+            hedef.Add(new Oge("gösterilecek.txt", 0x20, 1, 1));
+            hedef.Add(new Oge("kalacak.txt", 0x20, 1, 1));
+            return true;
+        };
+        try
+        {
+            var saat = Stopwatch.StartNew();
+            var degisti = Merkez.KlasoruYenile(d, "C:\\Kl", new List<Oge>());
+            var ms = saat.ElapsedMilliseconds;
+            bool Gizli(string ad) => d.Bul("C:\\Kl\\" + ad) is var i && i >= 0 && (d.Bayrak[i] & Dizin.BayrakGizli) != 0;
+            r.Dogru(degisti && Gizli("gizlenecek.txt") && !Gizli("gösterilecek.txt") && !Gizli("kalacak.txt") && d.Bul("C:\\Kl\\gösterilecek.txt") >= 0,
+                "canlı: gizlenen ve gösterilen dosyanın işareti güncellendi");
+            d.ToplamlariHesapla();
+            r.Esit(d.CocuklariAl(kl).Length.ToString(CultureInfo.InvariantCulture) + "/" + d.Canli.ToString(CultureInfo.InvariantCulture), "3/5",
+                "canlı: Windows'ta olmayan 100.000 dosya silindi (klasörde 3 dosya kaldı)");
+            r.Dogru(ms < 2000, "canlı: 100.000 dosyanın silinmesi " + ms.ToString(CultureInfo.InvariantCulture) + " ms (2 sn'den az)");
+        }
+        finally
+        {
+            Tarayici.ListeleYerine = onceki;
+        }
     }
 
     // ------------------------------------------------------------------ katlama

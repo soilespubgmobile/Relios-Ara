@@ -441,28 +441,22 @@ internal sealed class Dizin
         }
     }
 
+    /// <summary>Öğenin gizli (gizli ya da sistem) işaretini Windows'taki hâline getirir (program açıkken gizlendi ya da gösterildi).</summary>
+    public void GizliGuncelle(int i, bool gizli)
+    {
+        lock (_yaz)
+        {
+            Bayrak[i] = gizli ? (byte)(Bayrak[i] | BayrakGizli) : (byte)(Bayrak[i] & ~BayrakGizli);
+            Interlocked.Increment(ref _surum);
+        }
+    }
+
     /// <summary>Öğeyi (klasörse içindekilerle birlikte) silinmiş işaretler.</summary>
     public void Sil(int i)
     {
         lock (_yaz)
         {
-            var yigin = new Stack<int>();
-            yigin.Push(i);
-            while (yigin.Count > 0)
-            {
-                var k = yigin.Pop();
-                Bayrak[k] |= BayrakSilindi;
-                if (Cocuklar[k] is { } c)
-                {
-                    foreach (var x in c)
-                    {
-                        yigin.Push(x);
-                    }
-
-                    Cocuklar[k] = null;
-                }
-            }
-
+            Isaretle(i, new Stack<int>());
             var u = Ust[i];
             if (u >= 0)
             {
@@ -470,6 +464,49 @@ internal sealed class Dizin
             }
 
             Interlocked.Increment(ref _surum);
+        }
+    }
+
+    /// <summary>
+    /// Bir klasörün birden çok çocuğunu (klasörse içindekilerle birlikte) silinmiş işaretler; klasörün listesi bir kez süzülür. Tek tek silmek
+    /// her biri için listeyi baştan taradığından, on binlerce dosyalık klasörde saniyeler sürüyordu.
+    /// </summary>
+    public void Sil(int ust, IEnumerable<int> cocuklar)
+    {
+        lock (_yaz)
+        {
+            var yigin = new Stack<int>();
+            foreach (var i in cocuklar)
+            {
+                Isaretle(i, yigin);
+            }
+
+            if (ust >= 0)
+            {
+                Cocuklar[ust]?.RemoveAll(x => (Bayrak[x] & BayrakSilindi) != 0);
+            }
+
+            Interlocked.Increment(ref _surum);
+        }
+    }
+
+    /// <summary>Öğeyi ve içindekileri silinmiş işaretler (yazma kilidinde çağrılır; üst klasörün listesine dokunmaz).</summary>
+    private void Isaretle(int i, Stack<int> yigin)
+    {
+        yigin.Push(i);
+        while (yigin.Count > 0)
+        {
+            var k = yigin.Pop();
+            Bayrak[k] |= BayrakSilindi;
+            if (Cocuklar[k] is { } c)
+            {
+                foreach (var x in c)
+                {
+                    yigin.Push(x);
+                }
+
+                Cocuklar[k] = null;
+            }
         }
     }
 
