@@ -66,7 +66,17 @@ taşır: dal `surum-1.0.2`'nin (8c0a720, CI 50185332374 yeşil) üstünde). Bu o
   kez taranıyor…", "C: taranıyor… N öğe") ve `08-sonuc-yok` ("Yalnızca C: diski aranır…", sağ altta "N öğe · C: · güncel") düzgün.
   **(d) için yoklama:** düzeltme olmadan liste yenilenince klavye odağı kaybolmuyor, satırdan LİSTENİN KENDİSİNE geçiyor (seçim kalkıyor);
   o hâlde ok tuşunun ne yaptığını ikinci commit'teki "Yoklama 1 / 2" satırları yazar. Exe 333.312 bayt (denetimler exe'nin içinde).
-- **İkinci commit (bu):** (g) ve denetimi, iki yoklama satırı. Tip denetimi geçti. **GitHub sonucu GÖRÜLMEDİ.**
+- **b314964 (ikinci commit: (g) ve denetimi, iki yoklama satırı) CI 50550701080: iki Windows'ta yeşil** (12-16 dk): birim 245 + 245,
+  dizin 70, pencere 91, açılış tamam (pencere 268-384 ms, ilk tarama + kayıt 14-16 sn, bellek 323-476 MB, boşta 20 sn'de 1-1,6 sn işlemci,
+  kapatıp hemen açınca 212-335 ms; soğuk tam tarama 1,45-1,84 milyon öğe 458-714 sn). "Aç: dosya kendi klasöründe başlatılıyor" geçti
+  (programın çalışma klasörü başka bir yerdi). **(d)'nin kanıtı, iki makinede aynı:** "Yoklama 2 (düzeltme olmadan; odak listenin 2.
+  satırında iken liste yenilenir, seçim 2. satıra geri konur): klavye odağı listenin kendisinde, seçili satır 2; aşağı ok → seçili satır 0
+  (3 olmalıydı)". Yani önceki sürümlerde her canlı yenilemeden sonra ok tuşu sıradaki satıra değil listenin BAŞINA atlıyordu (odak
+  kaybolmuyordu); düzeltmeyle 2 → 3. Tuş ve fare olayları denetimde benzetilir (gerçek klavye değil).
+  Exe 335.872 bayt, SHA-256 `b67515c319e7b432fea5c46e17c50c3d3dc35e8999644b704d018d982f38744c` (günlükten çıkarıldı, SHA uyuyor); kullanıcıya
+  denemesi için `Relios-Ara-1.1.0.exe` adıyla verildi. Bu commit yalnızca not.
+- **Bekleyen: kullanıcının onayı** (main'e alma + 1.1.0 yayını soruldu). Onay gelirse: main bu dalın ucuna ileri sarılır (1.0.2'yi de taşır),
+  yayın etiketi `v1.1.0`, hedef `main`, başlık "Relios Ara 1.1.0"; yayını önceki sürümlerde kullanıcı kendisi açtı (oturum açamıyordu).
 - Bilinen, tasarım: başka diskteki dosyalar hiç bulunmaz (kullanıcının isteği; kullanıcıya söylendi). Kullanıcının bilgisayarında DENENMEDİ.
 
 ## DEVİR (18 Aralık 2026, 03:10): Ara 1.0.2, dal `surum-1.0.2`; önce bunu, sonra aşağıdaki 22:30'u oku
