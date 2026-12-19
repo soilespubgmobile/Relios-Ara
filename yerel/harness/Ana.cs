@@ -4,7 +4,10 @@ using ReliosAra.Kontrol;
 
 namespace Harness;
 
-/// <summary>Linux'ta: birim denetimleri ve yarım kalan ilk taramanın sürdürülmesi (Windows'un klasör listesi yerine .NET'inki).</summary>
+/// <summary>
+/// Linux'ta: birim denetimleri, yarım kalan ilk taramanın sürdürülmesi ve önceki sürümün (bütün diskleri tutan) kaydından geçiş
+/// (Windows'un klasör listesi yerine .NET'inki).
+/// </summary>
 internal static class Ana
 {
     private static int Main(string[] args)
@@ -12,6 +15,19 @@ internal static class Ana
         var r = new Rapor(args.Length > 0 ? args[0] : "/home/claude/ara-rapor.txt");
         BirimDenetimleri.Calistir(r);
         Yarim(r);
+        var onceki = Kayit.SeriNo;
+        Kayit.SeriNo = _ => 1;
+        Tarayici.ListeleYerine = Listele;
+        try
+        {
+            BirimDenetimleri.EskiKayit(r);
+        }
+        finally
+        {
+            Tarayici.ListeleYerine = null;
+            Kayit.SeriNo = onceki;
+        }
+
         r.Kapat();
         Console.WriteLine("Doğru " + r.DogruSayisi + ", hata " + r.HataSayisi);
         return r.HataSayisi == 0 ? 0 : 1;
@@ -33,24 +49,27 @@ internal static class Ana
         return true;
     }
 
+    /// <summary>Windows'un klasör listesi yerine (Linux): .NET'in listesi.</summary>
+    private static bool Listele(string klasor, List<Oge> hedef)
+    {
+        var yol = klasor.Replace('\\', '/').TrimEnd('/');
+        if (!Directory.Exists(yol))
+        {
+            return false;
+        }
+
+        foreach (var e in new DirectoryInfo(yol).EnumerateFileSystemInfos())
+        {
+            var k = (e.Attributes & FileAttributes.Directory) != 0;
+            hedef.Add(new Oge(e.Name, k ? 0x10u : 0x20u, k ? 0 : ((FileInfo)e).Length, e.LastWriteTimeUtc.ToFileTimeUtc()));
+        }
+
+        return true;
+    }
+
     private static void Yarim(Rapor r)
     {
-        Tarayici.ListeleYerine = (klasor, hedef) =>
-        {
-            var yol = klasor.Replace('\\', '/').TrimEnd('/');
-            if (!Directory.Exists(yol))
-            {
-                return false;
-            }
-
-            foreach (var e in new DirectoryInfo(yol).EnumerateFileSystemInfos())
-            {
-                var k = (e.Attributes & FileAttributes.Directory) != 0;
-                hedef.Add(new Oge(e.Name, k ? 0x10u : 0x20u, k ? 0 : ((FileInfo)e).Length, e.LastWriteTimeUtc.ToFileTimeUtc()));
-            }
-
-            return true;
-        };
+        Tarayici.ListeleYerine = Listele;
         var onceki = Kayit.SeriNo;
         Kayit.SeriNo = _ => 1;
         var kok = Path.Combine(Path.GetTempPath(), "relios-ara-yarim-" + Guid.NewGuid().ToString("N").Substring(0, 8));

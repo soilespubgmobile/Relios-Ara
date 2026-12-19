@@ -24,6 +24,9 @@ internal sealed class AnaPencere : Window
     /// <summary>Son değişenler ve yer kaplayanlarda gösterilen en çok öğe.</summary>
     internal const int SinirliListe = 1000;
 
+    /// <summary>Sonuçlar gelmeden basılan Enter, sonuçlar en geç bu sürede gelirse işlenir.</summary>
+    private static readonly TimeSpan BekleyenEnterSuresi = TimeSpan.FromSeconds(4);
+
     private static readonly CultureInfo Tr = CultureInfo.GetCultureInfo("tr-TR");
     private readonly Merkez _merkez;
     private readonly TextBox _kutu;
@@ -47,6 +50,7 @@ internal sealed class AnaPencere : Window
     private readonly StackPanel _boyutlar;
     private readonly FrameworkElement _filtreSatiri;
     private readonly Button _sistemDugmesi;
+    private readonly Button _klasorDugmesi;
     private readonly TextBlock _sistemYazi;
     private readonly Dictionary<string, int[]> _karsilastirmalar = new();
     private readonly Dictionary<Siralama, TextBlock> _basliklar = new();
@@ -75,6 +79,9 @@ internal sealed class AnaPencere : Window
     private CancellationTokenSource? _karsilastirmaIptal;
     private string? _karsilastirilan;
     private string? _seciliGrup;
+    private readonly System.Diagnostics.Stopwatch _enterSaati = new();
+    private bool _aramaBekliyor;
+    private int _bekleyenEnter;
 
     public AnaPencere(Merkez merkez)
     {
@@ -127,6 +134,9 @@ internal sealed class AnaPencere : Window
         {
             _ipucu.Visibility = _kutu.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
             _temizle.Visibility = _kutu.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+            // Yazılanın sonuçları gelene kadar listede eski sonuçlar durur (bkz. EnterBas); yeni yazı, bekleyen Enter'ı da bırakır.
+            _aramaBekliyor = true;
+            _bekleyenEnter = 0;
             _gecikme!.Stop();
             _gecikme.Start();
         };
@@ -329,8 +339,14 @@ internal sealed class AnaPencere : Window
         ac.ToolTip = "Varsayılan programla aç (Enter, çift tık)";
         var klasor = Parca.Dugme("Klasörünü aç", "KucukIkincil", (_, _) => SeciliKlasor(), Parca.SKlasor);
         klasor.ToolTip = "Gezgin'de, seçili olarak göster (Ctrl + Enter)";
+        _klasorDugmesi = klasor;
         var kopya = Parca.Dugme("Yolu kopyala", "KucukIkincil", (_, _) => YoluKopyala(), Parca.SKopya);
         kopya.ToolTip = "Tam yolu panoya kopyala (Ctrl + C)";
+        // Pencerenin öbür düğmeleri gibi klavye odağını almazlar: fareyle tıklanınca odak listede kalır (ok tuşları gezinmeyi sürdürür;
+        // eskiden odak düğmeye geçiyordu). Klavyeden karşılıkları: Enter, Ctrl + Enter, Ctrl + C.
+        ac.Focusable = false;
+        klasor.Focusable = false;
+        kopya.Focusable = false;
         _islemler = Parca.Yan(8, ac, klasor, kopya);
         _islemler.Visibility = Visibility.Collapsed;
         _islemler.Margin = new Thickness(0, 0, 14, 0);
@@ -361,7 +377,7 @@ internal sealed class AnaPencere : Window
             Height = 28,
             Padding = new Thickness(0),
             Margin = new Thickness(6, 0, 0, 0),
-            ToolTip = "Diskleri yeniden tara (F5)",
+            ToolTip = "Diski yeniden tara (F5)",
             Focusable = false,
         };
         System.Windows.Automation.AutomationProperties.SetName(yenile, "Yeniden tara");
@@ -487,6 +503,13 @@ internal sealed class AnaPencere : Window
     }
 
     internal ListBox Liste => _liste;
+
+    internal Button KlasorDugmesi => _klasorDugmesi;
+
+    /// <summary>Dosya açma ve klasörde gösterme (denetimlerde yerine kayıt tutan bir işlev konur: hiçbir şey açılmaz).</summary>
+    internal Func<string, string?> Acici { get; set; } = Kabuk.Ac;
+
+    internal Func<string, string?> KlasordeGosterici { get; set; } = Kabuk.KlasordeGoster;
 
     internal SonucListesi Sonuclar => _sonuclar;
 
@@ -649,10 +672,20 @@ internal sealed class AnaPencere : Window
     /// <summary>Sonuçları yeniden hesaplar. Canlı yenilemede liste başa kaydırılmaz ve seçim korunur.</summary>
     internal void Ara(bool canli = false)
     {
+        // Yazılan metnin (ya da değişen seçeneğin) sonuçları henüz gösterilmediyse bu, canlı yenileme değil yeni bir aramadır: araya giren
+        // canlı yenileme eski seçimi taşımaz, liste başa döner.
+        canli = canli && !_aramaBekliyor;
+        if (!canli)
+        {
+            _aramaBekliyor = true;
+        }
+
         _gecikme.Stop();
         _aramaIptal?.Cancel();
         var cts = new CancellationTokenSource();
         _aramaIptal = cts;
+        // Liste boşalınca klavye odağı (satırdaysa) satırla birlikte gider: arama kutusuna verilir.
+        var odakListede = _liste.IsKeyboardFocusWithin;
         var d = _merkez.Dizin;
         var surum = d.Surum;
         var metin = _kutu.Text.Trim();
@@ -676,11 +709,17 @@ internal sealed class AnaPencere : Window
             BosGoster(_merkez.Yukleniyor
                 ? "Dizin açılıyor…"
                 : ilkTarama
-                    ? "Diskler ilk kez taranıyor; bu yalnızca bir kez biraz sürer.\nBu sırada da arayabilirsin: bulunanlar hemen gösterilir."
+                    ? DiskAdi(buyuk: true) + " ilk kez taranıyor; bu yalnızca bir kez biraz sürer.\nBu sırada da arayabilirsin: bulunanlar hemen gösterilir."
                     : "Aramak için yazmaya başla.\nÖrnekler:   tatil 2024   ·   .pdf   ·   fatura .xlsx   ·   downloads\\ .mp4" +
                       "\n\"yıllık rapor\" (aynen)   ·   rapor*2024   ·   .jpg .png (biri)");
+            if (odakListede)
+            {
+                _kutu.Focus();
+            }
+
             SecimDegisti();
             SonArama = Task.CompletedTask;
+            AramaBitti();
             return;
         }
 
@@ -692,18 +731,27 @@ internal sealed class AnaPencere : Window
             _sonucYazi.Text = "";
             _gizliSistem = 0;
             SistemDugmesiniYaz(gorunum);
-            BosGoster(gorunum == Gorunum.Kopyalar ? "Kopyalar diskler tarandıktan sonra gösterilir." : "Klasör boyutları diskler tarandıktan sonra gösterilir.");
+            BosGoster(gorunum == Gorunum.Kopyalar ? "Kopyalar disk tarandıktan sonra gösterilir." : "Klasör boyutları disk tarandıktan sonra gösterilir.");
+            if (odakListede)
+            {
+                _kutu.Focus();
+            }
+
             SecimDegisti();
             SonArama = Task.CompletedTask;
+            AramaBitti();
             return;
         }
 
         var saat = System.Diagnostics.Stopwatch.StartNew();
         var gorev = Task.Run(() =>
         {
-            if (gorunum == Gorunum.YerKaplayanlar && klasorBoyutlari)
+            // Klasör boyutları her görünümde gösterilir (boyut sütunu, boyuta göre sıralama): canlı güncellemelerden sonra eski kalmasınlar
+            // (eskiden yalnızca "Yer kaplayanlar > Klasörler"de yenileniyordu; aramada yeni klasörün boyutu boş, büyüyenin eski görünüyordu).
+            // İlk taramada dizin sürekli büyür: boyutlar tarama bitince hesaplanır.
+            if (!ilkTarama)
             {
-                _merkez.ToplamlariGuncelle();
+                d.ToplamlariGuncelle();
             }
 
             var q = gorunum switch
@@ -778,77 +826,156 @@ internal sealed class AnaPencere : Window
             {
                 Gunluk.Hata("Arama", t.Exception!.GetBaseException());
                 _sonucYazi.Text = "Arama yapılamadı.";
+                _bekleyenEnter = 0;
+                AramaBitti();
                 return;
             }
 
-            var sonuc = t.Result.Sonuc;
-            // Canlı yenilemede seçim aynı öğede kalır: aramanın başladığı andaki değil şimdiki seçim (arama sürerken seçilmiş olabilir).
-            // Dizin yenisiyle değiştiyse (tarama bitti) öğe numaraları da değişmiştir: seçili öğe yeni dizinde yoluyla bulunur.
-            var seciliNo = -1;
-            if (canli && Secili is { } sec)
+            // Sonuçlar gösterilirken beklenmedik bir hata olursa bekleyen arama / Enter durumu açık kalmaz (Enter sonradan kendiliğinden işlemesin).
+            var gosterildi = false;
+            try
             {
-                seciliNo = ReferenceEquals(d, _sonuclar.Dizin) ? sec.No : d.Bul(sec.Yol);
-            }
+                // Liste yenilenince satırlar yeniden oluşur; klavye odağı eski satırdaysa onunla birlikte gider (ok tuşları çalışmaz olur).
+                var listeOdakta = _liste.IsKeyboardFocusWithin;
 
-            _sonAramaSuresi = saat.Elapsed;
-            _gizliSistem = t.Result.Gizli;
-            _gruplar = t.Result.Gruplar;
-            _grupNo = new Dictionary<int, int>();
-            for (var g = 0; g < _gruplar.Count; g++)
-            {
-                foreach (var i in _gruplar[g])
+                var sonuc = t.Result.Sonuc;
+                // Canlı yenilemede seçim aynı öğede kalır: aramanın başladığı andaki değil şimdiki seçim (arama sürerken seçilmiş olabilir).
+                // Dizin yenisiyle değiştiyse (tarama bitti) öğe numaraları da değişmiştir: seçili öğe yeni dizinde yoluyla bulunur.
+                var seciliNo = -1;
+                if (canli && Secili is { } sec)
                 {
-                    _grupNo[i] = g;
+                    seciliNo = ReferenceEquals(d, _sonuclar.Dizin) ? sec.No : d.Bul(sec.Yol);
+                }
+
+                _sonAramaSuresi = saat.Elapsed;
+                _gizliSistem = t.Result.Gizli;
+                _gruplar = t.Result.Gruplar;
+                _grupNo = new Dictionary<int, int>();
+                for (var g = 0; g < _gruplar.Count; g++)
+                {
+                    foreach (var i in _gruplar[g])
+                    {
+                        _grupNo[i] = g;
+                    }
+                }
+
+                SistemDugmesiniYaz(gorunum);
+                _sonuclar.Ayarla(d, sonuc);
+                _gosterilenDizin = d;
+                _gosterilenSurum = surum;
+                if (seciliNo >= 0)
+                {
+                    var yer = Array.IndexOf(sonuc, seciliNo);
+                    if (yer >= 0)
+                    {
+                        _liste.SelectedIndex = yer;
+                    }
+                }
+                else if (sonuc.Length > 0 && !canli)
+                {
+                    _liste.ScrollIntoView(_sonuclar.Satir(0));
+                }
+
+                _sonucYazi.Text = gorunum switch
+                {
+                    Gorunum.Ara => Bicim.Sayi(sonuc.Length) + " sonuç · " + saat.Elapsed.TotalSeconds.ToString("0.00", Tr) + " sn",
+                    Gorunum.SonDegisenler => "En son değişen " + Bicim.Sayi(sonuc.Length) + " dosya",
+                    Gorunum.Kopyalar => Bicim.Sayi(t.Result.GrupSayisi) + " kopya grubu · fazladan " + Bicim.Boyut(t.Result.Fazla) +
+                                        (_gruplar.Count < t.Result.GrupSayisi
+                                            ? (siralama == Siralama.Boyut && azalan ? " · en büyük " : " · ilk ") + Bicim.Sayi(_gruplar.Count) + " grup gösteriliyor"
+                                            : ""),
+                    _ => "En büyük " + Bicim.Sayi(sonuc.Length) + (klasorBoyutlari ? " klasör" : " dosya"),
+                };
+                if (sonuc.Length == 0)
+                {
+                    BosGoster(_merkez.Yukleniyor
+                        ? "Dizin açılıyor…"
+                        : ilkTarama
+                            ? "Henüz bulunamadı; " + DiskAdi() + " taranıyor…"
+                            : gorunum == Gorunum.Kopyalar
+                                ? "Aynı ad ve boyutta dosya yok."
+                                : _gizliSistem > 0
+                                    ? "Sonuç yok; " + Bicim.Sayi(_gizliSistem) + " sistem dosyası gizli.\nGörmek için alttaki \"göster\"e tıkla."
+                                    : SonucYokYazisi());
+                }
+                else
+                {
+                    BosGoster(null);
+                }
+
+                if (listeOdakta)
+                {
+                    OdagiListeyeVer();
+                }
+
+                SecimDegisti();
+                gosterildi = true;
+            }
+            finally
+            {
+                if (!gosterildi)
+                {
+                    _bekleyenEnter = 0;
+                    _aramaBekliyor = false;
                 }
             }
 
-            SistemDugmesiniYaz(gorunum);
-            _sonuclar.Ayarla(d, sonuc);
-            _gosterilenDizin = d;
-            _gosterilenSurum = surum;
-            if (seciliNo >= 0)
-            {
-                var yer = Array.IndexOf(sonuc, seciliNo);
-                if (yer >= 0)
-                {
-                    _liste.SelectedIndex = yer;
-                }
-            }
-            else if (sonuc.Length > 0 && !canli)
-            {
-                _liste.ScrollIntoView(_sonuclar.Satir(0));
-            }
-
-            _sonucYazi.Text = gorunum switch
-            {
-                Gorunum.Ara => Bicim.Sayi(sonuc.Length) + " sonuç · " + saat.Elapsed.TotalSeconds.ToString("0.00", Tr) + " sn",
-                Gorunum.SonDegisenler => "En son değişen " + Bicim.Sayi(sonuc.Length) + " dosya",
-                Gorunum.Kopyalar => Bicim.Sayi(t.Result.GrupSayisi) + " kopya grubu · fazladan " + Bicim.Boyut(t.Result.Fazla) +
-                                    (_gruplar.Count < t.Result.GrupSayisi
-                                        ? (siralama == Siralama.Boyut && azalan ? " · en büyük " : " · ilk ") + Bicim.Sayi(_gruplar.Count) + " grup gösteriliyor"
-                                        : ""),
-                _ => "En büyük " + Bicim.Sayi(sonuc.Length) + (klasorBoyutlari ? " klasör" : " dosya"),
-            };
-            if (sonuc.Length == 0)
-            {
-                BosGoster(_merkez.Yukleniyor
-                    ? "Dizin açılıyor…"
-                    : ilkTarama
-                        ? "Henüz bulunamadı; diskler taranıyor…"
-                        : gorunum == Gorunum.Kopyalar
-                            ? "Aynı ad ve boyutta dosya yok."
-                            : _gizliSistem > 0
-                                ? "Sonuç yok; " + Bicim.Sayi(_gizliSistem) + " sistem dosyası gizli.\nGörmek için alttaki \"göster\"e tıkla."
-                                : "Sonuç yok.");
-            }
-            else
-            {
-                BosGoster(null);
-            }
-
-            SecimDegisti();
+            AramaBitti();
         }, CancellationToken.None, TaskContinuationOptions.None, ui);
     }
+
+    /// <summary>Gösterilen sonuçlar artık yazılan metnin ve seçeneklerin sonuçları: bu sırada basılmış Enter şimdi işlenir.</summary>
+    private void AramaBitti()
+    {
+        // Arama sürerken metin yeniden değiştiyse (gecikme saati çalışıyor) gösterilenler yine eski sayılır: onun araması birazdan yapılır.
+        _aramaBekliyor = _gecikme.IsEnabled;
+        if (_aramaBekliyor)
+        {
+            return;
+        }
+
+        if (_bekleyenEnter != 0)
+        {
+            var klasor = _bekleyenEnter == 2;
+            _bekleyenEnter = 0;
+            // Arama çok uzun sürdüyse (saniyeler) Enter unutulur: bir şey, basıldıktan çok sonra kendiliğinden açılmasın.
+            if (_enterSaati.Elapsed < BekleyenEnterSuresi)
+            {
+                EnterIsle(klasor);
+            }
+        }
+    }
+
+    /// <summary>Klavye odağını listeye geri verir: seçili satır görünüyorsa ona, yoksa listenin kendisine; liste boşsa arama kutusuna.</summary>
+    private void OdagiListeyeVer()
+    {
+        if (_sonuclar.Count == 0)
+        {
+            _kutu.Focus();
+            return;
+        }
+
+        _liste.UpdateLayout();
+        var secili = _liste.SelectedIndex;
+        if (secili >= 0 && _liste.ItemContainerGenerator.ContainerFromIndex(secili) is ListBoxItem satir)
+        {
+            satir.Focus();
+        }
+        else
+        {
+            _liste.Focus();
+        }
+    }
+
+    /// <summary>"C: diski" (tek disk aranır; denetimlerde birden çok kök verilirse "diskler").</summary>
+    private string DiskAdi(bool buyuk = false) =>
+        _merkez.Diskler.Count == 1 ? _merkez.Diskler[0] + " diski" : buyuk ? "Diskler" : "diskler";
+
+    /// <summary>Sonuç yokken: yalnızca Windows'un kurulu olduğu diskin arandığı da yazar (dosya başka bir diskteyse neden çıkmadığı anlaşılsın).</summary>
+    private string SonucYokYazisi() =>
+        _merkez.Diskler.Count == 1
+            ? "Sonuç yok.\nYalnızca " + _merkez.Diskler[0] + " diski aranır (Windows'un kurulu olduğu disk)."
+            : "Sonuç yok.";
 
     private void BosGoster(string? metin)
     {
@@ -1046,7 +1173,7 @@ internal sealed class AnaPencere : Window
 
     private void SeciliyiAc()
     {
-        if (Secili is { } s && Kabuk.Ac(s.Yol) is { } hata)
+        if (Secili is { } s && Acici(s.Yol) is { } hata)
         {
             Kutu.Goster(this, "Açılamadı", hata, uyari: true);
         }
@@ -1054,7 +1181,7 @@ internal sealed class AnaPencere : Window
 
     private void SeciliKlasor()
     {
-        if (Secili is { } s && Kabuk.KlasordeGoster(s.Yol) is { } hata)
+        if (Secili is { } s && KlasordeGosterici(s.Yol) is { } hata)
         {
             Kutu.Goster(this, "Klasör açılamadı", hata, uyari: true);
         }
@@ -1123,6 +1250,7 @@ internal sealed class AnaPencere : Window
         switch (e.Key)
         {
             case Key.Escape:
+                _bekleyenEnter = 0;
                 if (_kutu.Text.Length > 0)
                 {
                     _kutu.Clear();
@@ -1135,8 +1263,12 @@ internal sealed class AnaPencere : Window
                 YenidenTara();
                 e.Handled = true;
                 break;
-            case Key.Down when _kutu.IsKeyboardFocused && _sonuclar.Count > 0:
-            case Key.PageDown when _kutu.IsKeyboardFocused && _sonuclar.Count > 0:
+            case Key.Down when _sonuclar.Count > 0 && (_kutu.IsKeyboardFocused || OdakSatirdaDegil):
+            case Key.PageDown when _sonuclar.Count > 0 && (_kutu.IsKeyboardFocused || OdakSatirdaDegil):
+            case Key.Up when _sonuclar.Count > 0 && OdakSatirdaDegil:
+            case Key.PageUp when _sonuclar.Count > 0 && OdakSatirdaDegil:
+                // Arama kutusundan (aşağı ok) ya da klavye odağı hiçbir satırda değilken (liste yenilenince, başka pencereden dönünce) listeye
+                // geçilir: seçili satıra, seçim yoksa ilk satıra.
                 _liste.SelectedIndex = Math.Max(0, _liste.SelectedIndex);
                 _liste.ScrollIntoView(_liste.SelectedItem);
                 _liste.UpdateLayout();
@@ -1144,20 +1276,7 @@ internal sealed class AnaPencere : Window
                 e.Handled = true;
                 break;
             case Key.Enter:
-                if (_kutu.IsKeyboardFocused && Secili is null && _sonuclar.Count > 0)
-                {
-                    _liste.SelectedIndex = 0;
-                }
-
-                if (ctrl || shift)
-                {
-                    SeciliKlasor();
-                }
-                else
-                {
-                    SeciliyiAc();
-                }
-
+                EnterBas(ctrl || shift);
                 e.Handled = true;
                 break;
             case Key.C when ctrl && !_kutu.IsKeyboardFocused:
@@ -1168,6 +1287,50 @@ internal sealed class AnaPencere : Window
                 AramayaOdaklan();
                 e.Handled = true;
                 break;
+        }
+    }
+
+    /// <summary>
+    /// Klavye odağı pencerede hiçbir denetimde değil (liste yenilenince satırıyla birlikte gitmiş ya da pencereye yeni dönülmüş) ya da
+    /// listenin kendisinde (satırlarında değil: seçim yokken ya da seçili satır görünmüyorken liste yenilendi).
+    /// </summary>
+    private bool OdakSatirdaDegil => Keyboard.FocusedElement is null || ReferenceEquals(Keyboard.FocusedElement, this) || _liste.IsKeyboardFocused;
+
+    /// <summary>
+    /// Enter (klasor: Ctrl / Shift ile "Klasörünü aç"). Yazılan metnin sonuçları henüz gelmediyse (yazıp hemen Enter'a basınca: arama 110 ms
+    /// bekler, sonra çalışır) listede duran eski sonuçlardan biri açılmaz: arama hemen yapılır, bitince yeni sonuçların ilki açılır.
+    /// </summary>
+    internal void EnterBas(bool klasor)
+    {
+        if (_aramaBekliyor)
+        {
+            _bekleyenEnter = klasor ? 2 : 1;
+            _enterSaati.Restart();
+            if (_gecikme.IsEnabled || SonArama.IsCompleted)
+            {
+                Ara();
+            }
+
+            return;
+        }
+
+        EnterIsle(klasor);
+    }
+
+    private void EnterIsle(bool klasor)
+    {
+        if (_kutu.IsKeyboardFocused && Secili is null && _sonuclar.Count > 0)
+        {
+            _liste.SelectedIndex = 0;
+        }
+
+        if (klasor)
+        {
+            SeciliKlasor();
+        }
+        else
+        {
+            SeciliyiAc();
         }
     }
 
@@ -1244,7 +1407,7 @@ internal sealed class AnaPencere : Window
             // yapılır, sayaç sıfırdan saymaz; yalnızca ilk taramada bulunan öğe sayısı gösterilir.
             _dizinYazi.Text = _merkez.Hazir
                 ? Bicim.Sayi(d.Canli > 0 ? d.Canli : d.Sayi) + " öğe · değişiklikler denetleniyor %" + _merkez.DenetimYuzdesi.ToString(CultureInfo.InvariantCulture)
-                : "Diskler taranıyor… " + Bicim.Sayi(_merkez.Taranan) + " öğe";
+                : string.Join(" ", _merkez.Diskler) + " taranıyor… " + Bicim.Sayi(_merkez.Taranan) + " öğe";
         }
         else
         {
@@ -1254,9 +1417,10 @@ internal sealed class AnaPencere : Window
                               (_merkez.GuncellemeBekliyor ? " · birazdan yeniden taranacak" : " · güncel");
         }
 
-        _dizinYazi.ToolTip = "Bu bilgisayarın yerel disklerindeki bütün dosya ve klasör adları; açılışta kayıtlı dizin hemen yüklenir. Program açıkken" +
-                             " değişiklikler kendiliğinden işlenir. Kapalıyken hiçbir şey çalışmadığı için her açılışta, kapalıyken olan değişiklikler" +
-                             " için diskler arkada denetlenir; bu sırada aramalar kayıtlı dizinle yapılır." +
+        _dizinYazi.ToolTip = "Yalnızca Windows'un kurulu olduğu disk (" + string.Join(" ", _merkez.Diskler) + ") aranır; öbür diskler ve takılı aygıtlar" +
+                             " taranmaz, onlardaki dosyalar burada çıkmaz. Bu diskteki bütün dosya ve klasör adları dizinde tutulur; açılışta kayıtlı" +
+                             " dizin hemen yüklenir. Program açıkken değişiklikler kendiliğinden işlenir. Kapalıyken hiçbir şey çalışmadığı için her" +
+                             " açılışta, kapalıyken olan değişiklikler için disk arkada denetlenir; bu sırada aramalar kayıtlı dizinle yapılır." +
                              (_merkez.SonTaramaUtc is { } t
                                  ? "\nSon tarama: " + t.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture) + " (" + _merkez.SonTaramaSuresi.TotalSeconds.ToString("0.0", Tr) + " sn)"
                                  : "");

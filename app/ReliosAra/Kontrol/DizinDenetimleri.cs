@@ -10,8 +10,9 @@ namespace ReliosAra.Kontrol;
 ///      Windows'un bağımsız listesiyle birebir aynı mı.
 ///   2) Canlı güncelleme: dosya / klasör ekleme, büyütme, ad değiştirme (harf değişikliği dahil), taşıma, silme, çok dosya,
 ///      tarama sırasında gelen değişiklik; program kapanınca hiçbir şey çalışmıyor.
-///   3) Kayıt: gerçek disklerin seri numarasıyla yazma / okuma.
-///   4) Bütün diskler: tarama süresi, bellek, rastgele klasörlerde bağımsız listeyle karşılaştırma, arama ve sıralama hızı, kayıt.
+///   3) Kayıt: gerçek diskin seri numarasıyla yazma / okuma; yarım kalan ilk tarama; önceki sürümün bütün diskleri tutan kaydı.
+///   4) Windows'un kurulu olduğu disk (yalnızca o aranır): tarama süresi, bellek, rastgele klasörlerde bağımsız listeyle karşılaştırma,
+///      arama ve sıralama hızı, kayıt; makinede başka sabit disk varsa oradaki dosyalar dizine girmiyor, orası izlenmiyor.
 /// </summary>
 internal static class DizinDenetimleri
 {
@@ -33,6 +34,7 @@ internal static class DizinDenetimleri
         }
 
         YarimTarama(r);
+        BirimDenetimleri.EskiKayit(r, UzunAd(Path.GetTempPath()));
         TamDisk(r);
     }
 
@@ -415,12 +417,82 @@ internal static class DizinDenetimleri
         r.Yaz("İş parçacığı sayısı (bilgi): " + isParcaciklari.ToString(CultureInfo.InvariantCulture));
     }
 
-    // ------------------------------------------------------------------ bütün diskler
+    // ------------------------------------------------------------------ Windows'un kurulu olduğu disk
 
     private static void TamDisk(Rapor r)
     {
         var diskler = Tarayici.Diskler();
-        r.Dogru(diskler.Count > 0, "diskler: " + string.Join(" ", diskler));
+        // Bağımsız kaynak: Windows'un kendi ortam değişkeni ve sistem klasörü.
+        var sistem = (Environment.GetEnvironmentVariable("SystemDrive") ?? "").TrimEnd('\\');
+        r.Dogru(diskler.Count == 1 && sistem.Length == 2 && string.Equals(diskler[0], sistem, StringComparison.OrdinalIgnoreCase) &&
+                Environment.SystemDirectory.StartsWith(diskler[0] + "\\", StringComparison.OrdinalIgnoreCase) &&
+                File.Exists(Path.Combine(Environment.SystemDirectory, "kernel32.dll")),
+            "diskler: yalnızca Windows'un kurulu olduğu disk (" + string.Join(" ", diskler) + "; Windows'a göre " + sistem + ")");
+        var ek = Guid.NewGuid().ToString("N").Substring(0, 8);
+        var (oburDisk, oburKlasor) = OburDisk(diskler[0], ek);
+        r.Yaz(oburDisk is null
+            ? "Öbür disk: bu makinede yazılabilen başka sabit disk yok; \"öbür disk aranmıyor\" denetimleri atlandı."
+            : "Öbür disk: " + oburDisk + " (denetim klasörü " + oburKlasor + ")");
+        try
+        {
+            TamDiskIc(r, diskler, oburDisk, oburKlasor, ek);
+        }
+        finally
+        {
+            if (oburKlasor is not null)
+            {
+                try
+                {
+                    Directory.Delete(oburKlasor, true);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    Gunluk.Hata("Öbür diskteki denetim klasörü silinemedi", ex);
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Makinede Windows'un diskinden başka, yazılabilen bir sabit disk varsa orada bir denetim klasörü açar (içinde bir dosyayla).
+    /// Yalnızca denetim için: program öbür diskleri hiç sormaz.
+    /// </summary>
+    private static (string? Disk, string? Klasor) OburDisk(string sistem, string ek)
+    {
+        DriveInfo[] hepsi;
+        try
+        {
+            hepsi = DriveInfo.GetDrives();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return (null, null);
+        }
+
+        foreach (var di in hepsi)
+        {
+            try
+            {
+                if (di.DriveType != DriveType.Fixed || !di.IsReady || di.Name.StartsWith(sistem, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                var klasor = Path.Combine(di.Name, "relios-ara-obur-" + ek);
+                Directory.CreateDirectory(klasor);
+                File.WriteAllText(Path.Combine(klasor, "raobur önce " + ek + ".txt"), "önce");
+                return (di.Name.TrimEnd('\\'), klasor);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+
+        return (null, null);
+    }
+
+    private static void TamDiskIc(Rapor r, List<string> diskler, string? oburDisk, string? oburKlasor, string ek)
+    {
         GC.Collect();
         var bellekOnce = GC.GetTotalMemory(true);
         var m = new Merkez(diskler);
@@ -429,7 +501,7 @@ internal static class DizinDenetimleri
         _ = m.Baslat(kayittanYukle: false, kaydet: false);
         // GitHub'ın makinesi bazen diski çok yavaş okur (bir koşuda 15 dk'da 1,8 milyon öğenin ancak 1 milyonu): bekleme buna göre.
         var bitti = Bekle(() => m.Hazir && !m.Taraniyor, 30 * 60000);
-        r.Dogru(bitti, "bütün diskler tarandı: " + Bicim.Sayi(m.Dizin.Sayi) + " öğe, " + (saat.ElapsedMilliseconds / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) + " sn");
+        r.Dogru(bitti, "disk tarandı (" + string.Join(" ", diskler) + "): " + Bicim.Sayi(m.Dizin.Sayi) + " öğe, " + (saat.ElapsedMilliseconds / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) + " sn");
         if (!bitti)
         {
             m.Dispose();
@@ -437,6 +509,40 @@ internal static class DizinDenetimleri
         }
 
         var d = m.Dizin;
+        var kokler = d.KokleriAl().Where(k => !d.Silindi(k)).Select(d.Ad).ToList();
+        r.Dogru(kokler.Count == 1 && string.Equals(kokler[0], diskler[0], StringComparison.OrdinalIgnoreCase), "dizinde tek kök var: " + string.Join(" ", kokler));
+        if (oburKlasor is not null)
+        {
+            // Taramadan önce öbür diske konan dosya dizine girmedi.
+            r.Dogru(d.Ara(new Sorgu("raobur " + ek), CancellationToken.None).Length == 0 && d.Bul(oburKlasor) < 0 && d.Bul(oburDisk!) < 0,
+                "öbür disk (" + oburDisk + ") taranmadı: oradaki dosya dizinde yok");
+
+            // Canlı izleme de yalnızca aranan diskte: aynı anda iki diske dosya konur; aranan diskteki bulunur, öbür diskteki bulunmaz.
+            var kontrol = Path.Combine(UzunAd(Path.GetTempPath()), "raobur kontrol " + ek + ".txt");
+            try
+            {
+                File.WriteAllText(Path.Combine(oburKlasor, "raobur sonra " + ek + ".txt"), "sonra");
+                File.WriteAllText(kontrol, "kontrol");
+                // Aranan diskteki dosya genellikle 1 sn içinde gelir; bildirim tamponu taşıp disk yeniden taranıyorsa tarama bitince.
+                var geldi = Bekle(() => m.Dizin.Bul(kontrol) >= 0, 20 * 60000);
+                Thread.Sleep(2000);
+                var simdiki = m.Dizin;
+                var bulunan = simdiki.Ara(new Sorgu("raobur " + ek), CancellationToken.None).Select(simdiki.Yol).ToList();
+                r.Dogru(geldi && bulunan.Count == 1 && string.Equals(bulunan[0], kontrol, StringComparison.OrdinalIgnoreCase),
+                    "öbür disk izlenmiyor: aynı anda eklenen iki dosyadan yalnızca aranan diskteki bulundu (" + string.Join("; ", bulunan) + ")");
+            }
+            finally
+            {
+                try
+                {
+                    File.Delete(kontrol);
+                }
+                catch (IOException)
+                {
+                }
+            }
+        }
+
         r.Yaz("Hız: " + Bicim.Sayi((long)(d.Sayi / Math.Max(0.001, m.SonTaramaSuresi.TotalSeconds))) + " öğe/sn");
         GC.Collect();
         var bellek = GC.GetTotalMemory(true) - bellekOnce;
@@ -531,7 +637,7 @@ internal static class DizinDenetimleri
         ks.Restart();
         var okunan = Kayit.Oku(kayit);
         r.Dogru(okunan is not null && okunan.Sayi == yazilan && yazilan > 100000,
-            "kayıt: bütün diskler " + Bicim.Sayi(yazilan) + " öğe, " + Bicim.Boyut(new FileInfo(kayit).Length) + ", yazma " + yazma.ToString(CultureInfo.InvariantCulture) +
+            "kayıt: disk " + Bicim.Sayi(yazilan) + " öğe, " + Bicim.Boyut(new FileInfo(kayit).Length) + ", yazma " + yazma.ToString(CultureInfo.InvariantCulture) +
             " ms, okuma " + ks.ElapsedMilliseconds.ToString(CultureInfo.InvariantCulture) + " ms (okunan " + (okunan is null ? "-" : Bicim.Sayi(okunan.Sayi)) + ")");
         if (okunan is not null)
         {

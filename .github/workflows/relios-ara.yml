@@ -84,7 +84,7 @@ jobs:
           Set-Culture en-US
           if ($kod -ne 0) { "HATA: Turkce dil ayariyla birim denetiminde hata (kod $kod)"; exit 1 }
 
-      - name: Dizin denetimi (gerçek diskler, canlı güncelleme, kayıt, hız, bellek)
+      - name: Dizin denetimi (gerçek disk, canlı güncelleme, kayıt, yalnızca Windows'un diski, hız, bellek)
         if: ${{ !cancelled() && steps.derle.outcome == 'success' }}
         run: |
           . ./.github/scripts/calistir.ps1
@@ -170,6 +170,11 @@ jobs:
           $gunluk = Join-Path $kok 'gunluk.txt'
           Get-Content $gunluk -Encoding utf8 | ForEach-Object { "GÜNLÜK | $_" }
           if (-not (Select-String -Path $gunluk -Pattern 'kayıttan yüklendi' -Encoding utf8 -Quiet)) { 'HATA: ikinci açılışta dizin kayıttan yüklenmedi'; $hata++ }
+          # Yalnızca Windows'un kurulu olduğu disk taranır (öbür diskler ve takılı aygıtlar taranmaz).
+          $disk = [regex]::Escape($env:SystemDrive)
+          $taramalar = @(Select-String -Path $gunluk -Pattern 'Tarama bitti: ' -Encoding utf8 | ForEach-Object { $_.Line })
+          $baska = @($taramalar | Where-Object { $_ -notmatch "\($disk\)\s*`$" })
+          if ($taramalar.Count -eq 0 -or $baska.Count -gt 0) { "HATA: taramalar yalnızca Windows'un diskinde ($($env:SystemDrive)) değil"; $hata++ } else { "Taramaların hepsi yalnızca Windows'un diskinde: $($env:SystemDrive) ($($taramalar.Count) tarama)" }
           if (Select-String -Path $gunluk -Pattern 'HATA' -Encoding utf8 -Quiet) { 'HATA: günlükte hata var'; $hata++ }
           if (Get-Process -Name 'Relios Ara' -ErrorAction SilentlyContinue) { 'HATA: kapandıktan sonra çalışan Relios Ara var'; $hata++ }
           if ($hata -gt 0) { "SONUC: $hata hata"; exit 1 }

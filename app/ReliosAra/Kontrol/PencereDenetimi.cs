@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -8,7 +10,10 @@ using ReliosAra.Cekirdek;
 
 namespace ReliosAra.Kontrol;
 
-/// <summary>Gerçek pencereyle uçtan uca denetim (bütün disklerle): arama, tür, sıralama, görünümler, canlı güncelleme; ekran görüntüleri.</summary>
+/// <summary>
+/// Gerçek pencereyle uçtan uca denetim (Windows'un kurulu olduğu diskle): arama, tür, sıralama, görünümler, canlı güncelleme, Enter ve
+/// klavye odağı; ekran görüntüleri.
+/// </summary>
 internal static partial class Denetimler
 {
     private static void PencereDenetimi(Rapor r, string ekran)
@@ -97,6 +102,43 @@ internal static partial class Denetimler
 
     private static string[] Adlar(AnaPencere w) => Enumerable.Range(0, w.Sonuclar.Count).Select(i => w.Sonuclar.Satir(i).Ad).ToArray();
 
+    /// <summary>Klavyeden basılmış gibi tuş olayı: klavye odağındaki öğeye (yoksa pencereye); önce önizleme, işlenmediyse asıl olay.</summary>
+    private static void Tus(Window w, Key tus)
+    {
+        var hedef = Keyboard.FocusedElement as UIElement ?? w;
+        var kaynak = PresentationSource.FromVisual(w);
+        if (kaynak is null)
+        {
+            return;
+        }
+
+        var on = new KeyEventArgs(Keyboard.PrimaryDevice, kaynak, Environment.TickCount, tus) { RoutedEvent = Keyboard.PreviewKeyDownEvent };
+        hedef.RaiseEvent(on);
+        if (!on.Handled)
+        {
+            hedef.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, kaynak, Environment.TickCount, tus) { RoutedEvent = Keyboard.KeyDownEvent });
+        }
+    }
+
+    /// <summary>Fareyle basılmış gibi (düğme basılınca klavye odağını almaya çalışır; tıklama olayı oluşmaz).</summary>
+    private static void FareBas(UIElement u) =>
+        u.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left) { RoutedEvent = Mouse.MouseDownEvent });
+
+    /// <summary>Klavye odağı listenin kaçıncı satırında (satırda değilse -1).</summary>
+    private static int OdakliSatir(AnaPencere w) =>
+        Keyboard.FocusedElement is ListBoxItem li ? w.Liste.ItemContainerGenerator.IndexFromContainer(li) : -1;
+
+    private static string OdakYeri(AnaPencere w) =>
+        Keyboard.FocusedElement switch
+        {
+            null => "hiçbir yerde",
+            ListBoxItem li => "listenin " + w.Liste.ItemContainerGenerator.IndexFromContainer(li).ToString(CultureInfo.InvariantCulture) + ". satırında",
+            var o when ReferenceEquals(o, w) => "pencerenin kendisinde",
+            var o when ReferenceEquals(o, w.Liste) => "listenin kendisinde",
+            var o when ReferenceEquals(o, w.AramaKutusu) => "arama kutusunda",
+            var o => o.GetType().Name,
+        };
+
     private static async Task PencereAsync(Rapor r, string ekran)
     {
         // Deneme dosyaları kullanıcı klasöründe (son değişenlerde görünsün diye Windows ve program klasörlerinin dışında).
@@ -151,6 +193,10 @@ internal static partial class Denetimler
         File.WriteAllBytes(Path.Combine(ekKlasor, "a", "rakopya tek.bin"), new byte[1234]);
 
         var m = new Merkez();
+        // Yalnızca Windows'un kurulu olduğu disk aranır; pencerenin yazıları onu adıyla söyler.
+        var disk = string.Join(" ", m.Diskler);
+        r.Dogru(m.Diskler.Count == 1 && string.Equals(disk, Environment.GetEnvironmentVariable("SystemDrive"), StringComparison.OrdinalIgnoreCase),
+            "aranan disk: yalnızca Windows'un kurulu olduğu disk (" + disk + ")");
         var w = new AnaPencere(m)
         {
             WindowStartupLocation = WindowStartupLocation.Manual,
@@ -161,15 +207,19 @@ internal static partial class Denetimler
         w.Show();
         _ = m.Baslat(kayittanYukle: false, kaydet: false);
         await Task.Delay(1500);
-        r.Dogru(w.BosMetni.Contains("ilk kez taranıyor") || m.Hazir, "ilk açılış: tarama sürerken bilgi yazısı (" + w.BosMetni.Replace("\n", " ") + ")");
+        r.Dogru(w.BosMetni.StartsWith(disk + " diski ilk kez taranıyor", StringComparison.Ordinal) || m.Hazir,
+            "ilk açılış: tarama sürerken bilgi yazısı (" + w.BosMetni.Replace("\n", " ") + ")");
+        r.Dogru(w.DizinMetni.StartsWith(disk + " taranıyor… ", StringComparison.Ordinal) || m.Hazir, "ilk açılış: durum yazısı taranan diski söylüyor (" + w.DizinMetni + ")");
         Resim(r, w, ekran, "01-ilk-tarama");
         await YazAsync(w, "radeneme");
-        r.Dogru(await Bekle(() => m.Hazir && !m.Taraniyor, 25 * 60000), "bütün diskler tarandı (" + Bicim.Sayi(m.Dizin.Sayi) + " öğe)");
+        r.Dogru(await Bekle(() => m.Hazir && !m.Taraniyor, 25 * 60000), "disk tarandı (" + disk + ", " + Bicim.Sayi(m.Dizin.Sayi) + " öğe)");
         await Task.Delay(800);
 
         await YazAsync(w, "");
         r.Dogru(w.BosMetni.StartsWith("Aramak için yazmaya başla", StringComparison.Ordinal), "boş arama: yönlendirme yazısı");
         r.Dogru(w.DizinMetni.EndsWith("güncel", StringComparison.Ordinal), "durum: " + w.DizinMetni);
+        r.Dogru(System.Text.RegularExpressions.Regex.IsMatch(w.DizinMetni, @"^[\d.]+ öğe · " + System.Text.RegularExpressions.Regex.Escape(disk) + " · "),
+            "durum: öğe sayısı ve aranan disk (" + w.DizinMetni + ")");
         Resim(r, w, ekran, "02-bos");
 
         // Arama kutusu: yazılan metin ipucu yazısının başladığı yerden başlar (büyütecin hemen sağı).
@@ -336,19 +386,197 @@ internal static partial class Denetimler
         var kopyaSaat = Stopwatch.StartNew();
         await YazAsync(w, "");
         r.Dogru(w.SonucMetni.Contains("kopya grubu") || w.BosMetni == "Aynı ad ve boyutta dosya yok.",
-            "kopyalar: bütün diskler " + kopyaSaat.ElapsedMilliseconds.ToString(CultureInfo.InvariantCulture) + " ms (" + w.SonucMetni + w.BosMetni + ")");
+            "kopyalar: bütün disk " + kopyaSaat.ElapsedMilliseconds.ToString(CultureInfo.InvariantCulture) + " ms (" + w.SonucMetni + w.BosMetni + ")");
 
         // Canlı güncelleme: açıkken yeni dosya sonuçlara kendiliğinden gelir.
         w.GorunumDugmesi(Gorunum.Ara);
         await w.SonArama;
         await YazAsync(w, "radeneme canlı");
         r.Esit(w.Sonuclar.Count, 0, "canlı: başta yok");
-        r.Esit(w.BosMetni, "Sonuç yok.", "sonuç yok yazısı");
+        r.Esit(w.BosMetni, "Sonuç yok.\nYalnızca " + disk + " diski aranır (Windows'un kurulu olduğu disk).", "sonuç yok yazısı: yalnızca bu diskin arandığını da söylüyor");
         Resim(r, w, ekran, "08-sonuc-yok");
         File.WriteAllText(Path.Combine(klasor, "radeneme canlı dosya.txt"), "canlı");
         r.Dogru(await Bekle(() => w.Sonuclar.Count == 1, 15000), "canlı: yeni dosya sonuçlara kendiliğinden geldi");
         File.Delete(Path.Combine(klasor, "radeneme canlı dosya.txt"));
         r.Dogru(await Bekle(() => w.Sonuclar.Count == 0, 15000), "canlı: silinen dosya sonuçlardan çıktı");
+
+        // Klasör boyutları aramada da güncel: program açıkken oluşturulan klasörün boyutu görünür, içindeki dosya büyüyünce güncellenir
+        // (eskiden boyutlar yalnızca "Yer kaplayanlar > Klasörler" gösterilirken yenileniyordu: aramada yeni klasörün boyutu boş kalıyordu).
+        var boyutKlasoru = Path.Combine(ekKlasor, "raboyut klasör");
+        Directory.CreateDirectory(boyutKlasoru);
+        File.WriteAllBytes(Path.Combine(boyutKlasoru, "raboyut veri.bin"), new byte[5_000_000]);
+        await YazAsync(w, "raboyut klasör");
+        string KlasorBoyutu() => Enumerable.Range(0, w.Sonuclar.Count).Select(i => w.Sonuclar.Satir(i)).FirstOrDefault(s => s.KlasorMu && s.Ad == "raboyut klasör")?.Boyut ?? "(satır yok)";
+        r.Dogru(await Bekle(() => KlasorBoyutu() == Bicim.Boyut(5_000_000), 30000),
+            "klasör boyutu: açıkken oluşturulan klasörün boyutu aramada görünüyor (\"" + KlasorBoyutu() + "\", beklenen " + Bicim.Boyut(5_000_000) + ")");
+        using (var fs = new FileStream(Path.Combine(boyutKlasoru, "raboyut veri.bin"), FileMode.Append))
+        {
+            fs.Write(new byte[3_000_000], 0, 3_000_000);
+        }
+
+        r.Dogru(await Bekle(() => KlasorBoyutu() == Bicim.Boyut(8_000_000), 30000),
+            "klasör boyutu: içindeki dosya büyüyünce aramada güncelleniyor (\"" + KlasorBoyutu() + "\", beklenen " + Bicim.Boyut(8_000_000) + ")");
+
+        // Enter. Açma ve klasörde gösterme denetimde kaydedilir (gerçekten program açılmaz).
+        var acilan = new List<string>();
+        var gosterilen = new List<string>();
+        w.Acici = yol =>
+        {
+            acilan.Add(Path.GetFileName(yol));
+            return null;
+        };
+        w.KlasordeGosterici = yol =>
+        {
+            gosterilen.Add(Path.GetFileName(yol));
+            return null;
+        };
+        await YazAsync(w, "radeneme");
+        w.Liste.SelectedIndex = 0;
+        w.EnterBas(false);
+        w.EnterBas(true);
+        r.Dogru(string.Join("|", acilan) == "radeneme arşiv.zip" && string.Join("|", gosterilen) == "radeneme arşiv.zip",
+            "Enter seçili satırı açıyor, Ctrl + Enter klasöründe gösteriyor (" + string.Join("|", acilan) + " / " + string.Join("|", gosterilen) + ")");
+        acilan.Clear();
+        gosterilen.Clear();
+
+        // Yazıp hemen Enter'a basınca (arama 110 ms bekler, sonra çalışır) listede duran ESKİ sonuçlardan biri açılmaz (eskiden seçili ya da
+        // ilk eski sonuç açılıyordu): arama hemen yapılır, yeni sonuçların ilki açılır.
+        w.Activate();
+        w.AramaKutusu.Focus();
+        await Task.Delay(150);
+        var odakVar = w.AramaKutusu.IsKeyboardFocused;
+        r.Yaz("Klavye odağı: " + (odakVar ? "arama kutusu odağı aldı" : "bu makinede pencere klavye odağını alamıyor (" + OdakYeri(w) + "); odak gerektiren denetimler atlanacak") +
+              " (pencere etkin: " + (w.IsActive ? "evet" : "hayır") + ")");
+        w.AramaKutusu.Text = "radeneme fatura";
+        w.EnterBas(false);
+        r.Dogru(acilan.Count == 0, "yazıp hemen Enter: eski sonuçlardan biri açılmadı (" + string.Join("|", acilan) + ")");
+        await w.SonArama;
+        await Task.Delay(200);
+        r.Esit(string.Join("|", Adlar(w)), "radeneme Fatura Ocak.pdf", "yazıp hemen Enter: arama beklemeden yapıldı");
+        if (odakVar)
+        {
+            r.Esit(string.Join("|", acilan), "radeneme Fatura Ocak.pdf", "yazıp hemen Enter: yeni sonuçların ilki açıldı");
+        }
+        else
+        {
+            r.Dogru(acilan.Count == 0, "yazıp hemen Enter: odak arama kutusunda değilken hiçbir şey açılmadı (" + string.Join("|", acilan) + ")");
+        }
+
+        acilan.Clear();
+        w.AramaKutusu.Text = "radeneme";
+        w.EnterBas(true);
+        await w.SonArama;
+        await Task.Delay(200);
+        r.Dogru(acilan.Count == 0 && string.Join("|", gosterilen) == (odakVar ? "radeneme arşiv.zip" : ""),
+            "yazıp hemen Ctrl + Enter: yeni sonuçların ilki klasöründe gösterildi (" + string.Join("|", gosterilen) + (odakVar ? "" : "; odak yok: atlandı") + ")");
+        gosterilen.Clear();
+
+        // Enter'dan sonra yazmaya devam edilirse Enter unutulur: sonradan gelen sonuçlardan hiçbiri kendiliğinden açılmaz.
+        w.AramaKutusu.Text = "radeneme rapor";
+        w.EnterBas(false);
+        w.AramaKutusu.Text = "radeneme ses";
+        await Task.Delay(600);
+        await w.SonArama;
+        await Task.Delay(200);
+        r.Dogru(acilan.Count == 0 && gosterilen.Count == 0 && string.Join("|", Adlar(w)) == "radeneme ses kaydı.wav",
+            "Enter'dan sonra yazı değişince hiçbir şey açılmıyor (" + string.Join("|", acilan) + "; sonuç: " + string.Join("|", Adlar(w)) + ")");
+        // Sonuçlar geldikten sonraki Enter her zamanki gibi.
+        w.Liste.SelectedIndex = 0;
+        w.EnterBas(false);
+        r.Esit(string.Join("|", acilan), "radeneme ses kaydı.wav", "sonuçlar geldikten sonra Enter seçili satırı açıyor");
+        acilan.Clear();
+
+        // Klavye odağı: liste yenilenince (canlı yenileme, sıralama) satırlar yeniden oluşur; odak eski satırla birlikte gitmemeli.
+        await YazAsync(w, "radeneme");
+        if (!odakVar)
+        {
+            r.Yaz("Odak denetimleri atlandı.");
+        }
+        else
+        {
+            w.AramaKutusu.Focus();
+            Tus(w, Key.Down);
+            await Task.Delay(100);
+            r.Dogru(w.Liste.SelectedIndex == 0 && OdakliSatir(w) == 0, "odak: arama kutusunda aşağı ok ilk satıra geçiyor (odak " + OdakYeri(w) + ")");
+            Tus(w, Key.Down);
+            await Task.Delay(100);
+            var gezinme = w.Liste.SelectedIndex == 1 && OdakliSatir(w) == 1;
+            r.Dogru(gezinme, "odak: listede aşağı ok sonraki satıra geçiyor (seçili " + w.Liste.SelectedIndex.ToString(CultureInfo.InvariantCulture) + ", odak " + OdakYeri(w) + ")");
+
+            // Yoklama (bilgi): düzeltme olmadan, liste doğrudan yenilenince odak ne oluyor.
+            w.Sonuclar.Ayarla(w.Sonuclar.Dizin, w.Sonuclar.Sonuclar);
+            w.Liste.UpdateLayout();
+            await Task.Delay(150);
+            r.Yaz("Yoklama: liste doğrudan (düzeltme olmadan) yenilenince klavye odağı " + OdakYeri(w) + (w.Liste.IsKeyboardFocusWithin ? " (listede kaldı)" : " (listeden gitti)") +
+                  ", seçili satır " + w.Liste.SelectedIndex.ToString(CultureInfo.InvariantCulture));
+
+            // Odak hiçbir satırda değilken (eskiden liste her yenilendiğinde) ok tuşu yine listeye girer.
+            Keyboard.ClearFocus();
+            await YazAsync(w, "radeneme");
+            Keyboard.ClearFocus();
+            var bosOdak = OdakYeri(w);
+            Tus(w, Key.Down);
+            await Task.Delay(100);
+            r.Dogru(w.Liste.SelectedIndex == 0 && OdakliSatir(w) == 0, "odak: klavye odağı " + bosOdak + " iken aşağı ok listeye giriyor (odak " + OdakYeri(w) + ")");
+            Tus(w, Key.Down);
+            Tus(w, Key.Down);
+            await Task.Delay(100);
+            r.Dogru(w.Liste.SelectedIndex == 2 && OdakliSatir(w) == 2, "odak: iki ok daha, üçüncü satır (seçili " + w.Liste.SelectedIndex.ToString(CultureInfo.InvariantCulture) + ", odak " + OdakYeri(w) + ")");
+
+            // Canlı yenileme: seçim de odak da aynı satırda kalır, ok tuşu gezinmeyi sürdürür.
+            var seciliAd = (w.Liste.SelectedItem as SonucSatiri)?.Ad;
+            w.Ara(canli: true);
+            await w.SonArama;
+            await Task.Delay(150);
+            r.Dogru(w.Liste.SelectedIndex == 2 && (w.Liste.SelectedItem as SonucSatiri)?.Ad == seciliAd && OdakliSatir(w) == 2,
+                "odak: canlı yenilemeden sonra klavye odağı seçili satırda (seçili " + w.Liste.SelectedIndex.ToString(CultureInfo.InvariantCulture) + ", odak " + OdakYeri(w) + ")");
+            Tus(w, Key.Down);
+            await Task.Delay(100);
+            r.Dogru(w.Liste.SelectedIndex == 3 && OdakliSatir(w) == 3, "odak: canlı yenilemeden sonra ok tuşu gezinmeyi sürdürüyor (seçili " +
+                                                                           w.Liste.SelectedIndex.ToString(CultureInfo.InvariantCulture) + ", odak " + OdakYeri(w) + ")");
+
+            // İşlem düğmesine fareyle basınca klavye odağı listede kalır (eskiden düğmeye geçiyor, ok tuşları gezinmiyordu).
+            // Yoklama: aynı düğme odak alabilir yapılırsa odak gerçekten düğmeye geçiyor mu (denetimin bunu yakalayabildiğini gösterir).
+            var dugme = w.KlasorDugmesi;
+            dugme.Focusable = true;
+            FareBas(dugme);
+            var yoklama = dugme.IsKeyboardFocused;
+            dugme.Focusable = false;
+            (w.Liste.ItemContainerGenerator.ContainerFromIndex(3) as ListBoxItem)?.Focus();
+            var once = OdakliSatir(w);
+            FareBas(dugme);
+            await Task.Delay(100);
+            r.Dogru(once == 3 && OdakliSatir(w) == 3 && !dugme.Focusable,
+                "odak: \"Klasörünü aç\" düğmesine basınca klavye odağı listede kalıyor (odak " + OdakYeri(w) + "; yoklama: odak alabilen düğmede odak düğmeye " +
+                (yoklama ? "geçiyor" : "geçmedi") + ")");
+            Tus(w, Key.Down);
+            await Task.Delay(100);
+            r.Dogru(w.Liste.SelectedIndex == 4 && OdakliSatir(w) == 4, "odak: düğmeye bastıktan sonra ok tuşu gezinmeyi sürdürüyor (seçili " +
+                                                                           w.Liste.SelectedIndex.ToString(CultureInfo.InvariantCulture) + ")");
+
+            // Sıralama değişince (yeni liste, seçim kalkar) odak yine listede; ilk ok tuşu ilk satıra girer.
+            w.SiralamaSec(Siralama.Boyut);
+            await w.SonArama;
+            await Task.Delay(150);
+            var siralamaOdak = OdakYeri(w);
+            r.Dogru(w.Liste.IsKeyboardFocusWithin && w.Liste.SelectedIndex < 0, "odak: sıralama değişince klavye odağı listede kalıyor (odak " + siralamaOdak + ")");
+            Tus(w, Key.Down);
+            await Task.Delay(100);
+            r.Dogru(w.Liste.SelectedIndex == 0 && OdakliSatir(w) == 0, "odak: sıralama değiştikten sonra aşağı ok ilk satıra giriyor (odak " + OdakYeri(w) + ")");
+            w.SiralamaSec(Siralama.Ad);
+            await w.SonArama;
+
+            // Sonuç kalmayınca (satırlar gider) odak arama kutusuna döner: yazmaya devam edilebilir.
+            Tus(w, Key.Down);
+            await Task.Delay(100);
+            var satirda = OdakliSatir(w) >= 0;
+            await YazAsync(w, "radeneme yokboyle" + ek);
+            r.Dogru(satirda && w.Sonuclar.Count == 0 && w.AramaKutusu.IsKeyboardFocused, "odak: sonuç kalmayınca klavye odağı arama kutusuna dönüyor (odak " + OdakYeri(w) + ")");
+        }
+
+        await YazAsync(w, "");
+        w.Acici = Kabuk.Ac;
+        w.KlasordeGosterici = Kabuk.KlasordeGoster;
 
         // Windows'un yasakladığı karakterli ad (ör. Linux'ta NTFS diske yazılmış "a|b.txt"; Windows'ta oluşturulamadığı için dizine doğrudan
         // eklenir): sonuç satırı hata vermeden gösterilir (eskiden simgesi alınırken .NET Framework hata veriyordu, liste çizilemiyordu),

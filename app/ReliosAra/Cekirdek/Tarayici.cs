@@ -29,33 +29,68 @@ internal readonly struct Oge
 }
 
 /// <summary>
-/// Diskleri klasör klasör gezerek dizini kurar (Windows'un hızlı klasör listesi; yönetici izni gerekmez). Bağlantılara (junction,
-/// sembolik bağlantı) girilmez; Geri Dönüşüm Kutusu ve Sistem Birimi Bilgileri atlanır. Erişilemeyen klasörler sessizce geçilir.
+/// Diski klasör klasör gezerek dizini kurar (Windows'un hızlı klasör listesi; yönetici izni gerekmez). Bağlantılara (junction,
+/// sembolik bağlantı, başka bir diskin bağlandığı klasör) girilmez; Geri Dönüşüm Kutusu ve Sistem Birimi Bilgileri atlanır.
+/// Erişilemeyen klasörler sessizce geçilir.
 /// </summary>
 internal static class Tarayici
 {
     private static readonly HashSet<string> AtlananKokKlasorler = new(StringComparer.OrdinalIgnoreCase) { "$Recycle.Bin", "System Volume Information", "$WinREAgent", "Config.Msi" };
 
-    /// <summary>Dizine alınan diskler: sabit, hazır diskler.</summary>
-    public static List<string> Diskler()
+    /// <summary>
+    /// Dizine alınan diskler: yalnızca çalışan Windows'un kurulu olduğu disk ("C:"). Öbür diskler ve takılı aygıtlar hiç sorulmaz
+    /// (listelenmez, taranmaz, izlenmez): program onları görmez; onlardaki dosyalar aramada çıkmaz.
+    /// </summary>
+    public static List<string> Diskler() => new() { SistemDiski() };
+
+    /// <summary>
+    /// Çalışan Windows'un kurulu olduğu disk: Windows klasörünün diski (çoğunlukla "C:"; Windows başka bir harfe kuruluysa o harf).
+    /// Bilgisayarda başka bir diskte ikinci bir Windows varsa o sayılmaz: yalnızca şu an çalışan Windows'un diski.
+    /// </summary>
+    public static string SistemDiski()
     {
-        var l = new List<string>();
-        foreach (var d in DriveInfo.GetDrives())
+        static string? Al(Func<string?> kaynak)
         {
             try
             {
-                if (d.DriveType == DriveType.Fixed && d.IsReady)
-                {
-                    l.Add(d.Name.Substring(0, 2).ToUpperInvariant());
-                }
+                return kaynak();
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is ArgumentException or PlatformNotSupportedException or System.Security.SecurityException or InvalidOperationException)
             {
-                // hazır değil
+                return null;
             }
         }
 
-        return l;
+        return SistemDiski(
+            Al(() => Environment.GetFolderPath(Environment.SpecialFolder.Windows)),
+            Al(() => Environment.SystemDirectory),
+            Al(() => Environment.GetEnvironmentVariable("SystemDrive")));
+    }
+
+    /// <summary>Adaylardan (Windows klasörü, sistem klasörü, SystemDrive) disk harfiyle başlayan ilki; hiçbiri uymuyorsa "C:".</summary>
+    internal static string SistemDiski(params string?[] adaylar)
+    {
+        foreach (var a in adaylar)
+        {
+            if (DiskAdi(a) is { } d)
+            {
+                return d;
+            }
+        }
+
+        return "C:";
+    }
+
+    /// <summary>Yolun diski, büyük harfle ("c:\\windows" → "C:"); yol disk harfiyle başlamıyorsa (boş, ağ yolu…) null.</summary>
+    internal static string? DiskAdi(string? yol)
+    {
+        if (yol is null || yol.Length < 2 || yol[1] != ':' || (yol.Length > 2 && yol[2] != '\\' && yol[2] != '/'))
+        {
+            return null;
+        }
+
+        var harf = yol[0] >= 'a' && yol[0] <= 'z' ? (char)(yol[0] - 32) : yol[0];
+        return harf >= 'A' && harf <= 'Z' ? harf + ":" : null;
     }
 
     /// <summary>Denetimler için: her klasör taranmadan önce çağrılır (taramayı yavaşlatıp yarıda kesebilmek için). Programda null.</summary>

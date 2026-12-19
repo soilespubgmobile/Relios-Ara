@@ -5,10 +5,25 @@
 #   ör. bash yerel/tip-denetimi.sh app/ReliosKirp ReliosKirp        bash yerel/tip-denetimi.sh app/ReliosAra ReliosAra
 # İlk çalıştırmada tanımları kurar (~1 dk): .NET 4.8 yüzeyi Ubuntu'nun mono-devel paketinden (kurulmadan açılır), WPF yüzeyi Microsoft'un
 # resmî dotnet/wpf deposundaki "ref" kaynaklarından. Gereken: dotnet-sdk-10.0 (apt-get install -y dotnet-sdk-10.0).
+# Kısa yol (mono ve dotnet/wpf gerekmez; gerçek 4.8 tanımları): Microsoft'un başvuru paketi açılmışsa onunla denetlenir:
+#   NET48_REF=<paket>/build/.NETFramework/v4.8 bash yerel/tip-denetimi.sh app/ReliosAra ReliosAra
+#   Paket: nuget.org'daki Microsoft.NETFramework.ReferenceAssemblies.net48 (.nupkg bir zip dosyasıdır; açmak yeter).
 set -euo pipefail
 APP="$(cd "${1:?app klasoru}" && pwd)"; AD="${2:?ad alani}"; N="${3:-/home/claude/calisma}/net48"
 mkdir -p "$N"; N="$(cd "$N" && pwd)"; API="$N/mono/usr/lib/mono/4.8-api"
 CSC="dotnet exec $(ls -d /usr/lib/dotnet/sdk/*/Roslyn/bincore/csc.dll | tail -1)"
+if [ -n "${NET48_REF:-}" ] && [ -f "$NET48_REF/PresentationFramework.dll" ]; then
+  REF=""; for d in mscorlib System System.Core System.Xml System.Xml.Linq System.Xaml WindowsBase PresentationCore PresentationFramework \
+    UIAutomationTypes UIAutomationProvider System.IO.Compression System.IO.Compression.FileSystem Microsoft.CSharp System.Drawing; do
+    REF="$REF -r:$NET48_REF/$d.dll"; done
+  C="$N/cikti-$AD"; mkdir -p "$C"
+  printf 'namespace %s\n{\n    public partial class Tema : System.Windows.ResourceDictionary { void InitializeComponent() { } }\n}\n' "$AD" > "$C/TemaStub.cs"
+  mapfile -t KAYNAK < <(find "$APP" -name '*.cs' -not -path '*/obj/*' -not -path '*/bin/*')
+  $CSC -nologo -target:winexe -nostdlib -noconfig -langversion:latest -nullable:enable -platform:x64 -nowarn:CS1591,CA1416,CS8618,CS1701,CS1702 \
+    -out:"$C/deneme.exe" $REF "${KAYNAK[@]}" "$C/TemaStub.cs"
+  echo "OK | tip denetimi geçti: $AD (${#KAYNAK[@]} dosya; .NET Framework 4.8 başvuru paketiyle)"
+  exit 0
+fi
 if [ ! -d "$API" ]; then
   mkdir -p "$N/paket" "$N/mono"; ( cd "$N/paket" && apt-get download mono-devel >/dev/null 2>&1 ); dpkg-deb -x "$N"/paket/mono-devel_*.deb "$N/mono"
 fi

@@ -290,7 +290,8 @@ internal static class Parca
 
     private static Button BaslikDugmesi(string glif, string stil, string ad, Action tik)
     {
-        var b = new Button { Style = Stil(stil), Content = Simge(glif, 10, "Yazi2"), ToolTip = ad };
+        // Başlık çubuğu düğmeleri klavye odağını almaz (Windows'un kendi düğmeleri gibi): tıklanınca odak bulunduğu yerde kalır.
+        var b = new Button { Style = Stil(stil), Content = Simge(glif, 10, "Yazi2"), ToolTip = ad, Focusable = false };
         System.Windows.Automation.AutomationProperties.SetName(b, ad);
         WindowChrome.SetIsHitTestVisibleInChrome(b, true);
         b.Click += (_, _) => tik();

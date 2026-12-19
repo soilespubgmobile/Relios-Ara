@@ -11,6 +11,53 @@ Kullanıcıyla her zaman Türkçe konuş. Kısa ve doğrudan ol. Depo herkese a�
 - Sürüm kuralı: düzeltme 1.0.1, özellik 1.1.0; commit mesajı sürümle başlar.
 - GitHub koşusunu canlı izleme; ~30 dk sonra bak.
 - Arka planda sürekli çalışan bir şey olmayacak: program kapanınca hiçbir şey çalışmaz (hizmet, görev, başlangıç kaydı yok).
+- **20 Aralık 2026: Ara yalnızca çalışan Windows'un kurulu olduğu diski arar; öbür diskleri görmez. Disk seçme ekranı yok** (aşağıdaki devir).
+
+## DEVİR (20 Aralık 2026, 01:40): Ara 1.1.0, dal `claude/project-thread-cgbonj`; önce bunu, sonra aşağıdaki 03:10'u oku
+Kullanıcı 20 Aralık 00:29: Ara'da hangi disklerin aranacağı seçilebilsin, "hata varsa da çöz"; "mantıklı ve sorunsuz kusursuz olsun",
+"stabil olsun". 00:36: "varsayılan c diski tarasın ve açılsın". **00:42 (öncekilerin yerine): "sadece Tek windowsun olduğu c diski tarasın",
+"diğer depolama birimlerini görmesin".** Yani disk seçimi YOK. Davranış değişikliği: 1.1.0 (sürüm kuralı; yayımlanmamış 1.0.2 düzeltmesini de
+taşır: dal `surum-1.0.2`'nin (8c0a720, CI 50185332374 yeşil) üstünde). Bu oturum yalnızca `claude/project-thread-cgbonj` dalına yazabiliyordu.
+**main'e ve yayına kullanıcı onaylamadan dokunma; onay bu commit'te henüz yok.**
+
+1. **Yalnızca Windows'un diski:** `Tarayici.Diskler()` tek öğe döndürür: `Tarayici.SistemDiski()` (Windows klasörünün diski; alınamazsa
+   sistem klasörü, sonra `SystemDrive`, hiçbiri yoksa "C:"; Windows başka harfe kuruluysa o harf). Öbür diskler hiç sorulmaz
+   (`DriveInfo.GetDrives` programda artık yok): listelenmez, taranmaz, izlenmez; sonradan takılan disk / USB de. Başka diskteki ikinci
+   Windows sayılmaz (yalnızca çalışan). Ayar dosyası, seçim ekranı yok.
+2. **Önceki sürümün kaydı** (bütün diskler vardı): `Kayit.Oku(yol, aranan)` aranmayan diskin öğelerini almaz, o diskin seri numarasını da
+   sormaz (`Dizin.KayittaAtilan`). `Merkez.Baslat` böyle kaydı "kaydedilmiş" saymaz: tarama bitince ya da kapanışta dosya yalnızca
+   Windows'un diskiyle yeniden yazılır. Kayıt biçimi değişmedi (sürüm 2).
+3. **Pencere yazıları:** "C: diski ilk kez taranıyor…", durum "C: taranıyor… N öğe" / "N öğe · C: · güncel", sonuç yokken "Sonuç yok.
+   Yalnızca C: diski aranır (Windows'un kurulu olduğu disk).", durum ipucu, "Diski yeniden tara (F5)"; README.
+4. **Hata taramasında bulunanlar** (hepsi bu commit'te):
+   (a) Klasör boyutları (boyut sütunu, boyuta göre sıralama, alttaki öğe sayısı) canlı değişikliklerden sonra yalnızca "Yer kaplayanlar >
+   Klasörler" gösterilirken yenileniyordu: aramada açıkken oluşturulan klasörün boyutu boş, büyüyenin eski kalıyordu. Şimdi
+   `Dizin.ToplamlariGuncelle` (dizinin sürümü son hesaptan beri değiştiyse; kilitte) her sonuç yenilemesinde (`AnaPencere.Ara`; ilk taramada
+   değil). `Merkez._toplamlarEski` kalktı (bayrak sürümden sonra yazıldığı için arada kaçabiliyordu).
+   (b) `.gitignore`, `.env` gibi adın tamamı uzantı olan dosyalar uzantıyla aranınca bulunmuyordu (`Dizin.Uyar`: `uz > u.Length` → `>=`).
+   (c) Yazıp hemen Enter'a basınca (arama 110 ms bekler) listede duran ESKİ sonuçlardan seçili / ilk öğe açılıyordu. Şimdi `EnterBas`:
+   sonuçlar eskiyse (`_aramaBekliyor`) arama hemen yapılır, Enter sonuç gelince işlenir (`_bekleyenEnter`; yazı yeniden değişirse, Esc'te ya
+   da 4 sn'den uzun sürerse unutulur). Yazı beklerken gelen canlı yenileme de artık yeni arama sayılır (eski seçimi taşımaz).
+   (d) Liste her yenilendiğinde (canlı yenileme, sıralama, tarama bitimi) satırlar yeniden oluşur; klavye odağı eski satırla birlikte
+   gidiyor, ok tuşları çalışmıyordu. Şimdi odak yenilemeden sonra seçili satıra (yoksa listeye, liste boşsa arama kutusuna) geri verilir
+   (`OdagiListeyeVer`); odak hiçbir satırda değilken ok tuşları yine listeye girer (`OdakSatirdaDegil`; pencere etkin değilken yenilenip
+   geri dönülünce de).
+   (e) "Aç" / "Klasörünü aç" / "Yolu kopyala" ve başlık çubuğu düğmeleri tıklanınca klavye odağını alıyordu (ok tuşları gezinmiyordu):
+   artık odak almazlar (öbür düğmeler gibi).
+   (f) Küçükler: `Dizin.Kokler` kilitsiz okunuyordu (`KokleriAl`); kapanışta bekleyen canlı güncellemeler artık işlenmez (kapanış beklemez;
+   açılışta disk zaten denetlenir).
+5. **Denetimler:** birimde disk adı / sistem diski, çok diskli eski kaydın süzülmesi, toplamlar, uzantı; `BirimDenetimleri.EskiKayit`
+   (iki klasör iki "disk" yerine: eski kayıt yüklenince öbür diskin dosyaları ilk andan itibaren yok, kayıt yeniden yazılır; Linux deneme
+   programı ve Windows'ta dizin denetimi çağırır). Dizin denetimi: `Diskler()` tek ve Windows'un `SystemDrive`'ı; makinede başka sabit disk
+   varsa oraya konan dosya dizine girmiyor ve orası izlenmiyor (yoksa "atlandı" yazar). Pencere: yazılar, klasör boyutu (5 MB → 8 MB),
+   Enter (`Acici` / `KlasordeGosterici` denetimde kayıt tutar), klavye odağı (tuş ve fare olayları benzetilir; pencere odak alamazsa
+   "atlandı" yazar; "Yoklama" satırları düzeltme olmadan ne olduğunu bilgi olarak yazar). Açılış denetimi: günlükteki bütün "Tarama bitti"
+   satırları yalnızca `SystemDrive` ile bitmeli.
+- **Yerel tip denetimi artık gerçek 4.8 tanımlarıyla:** NuGet bu oturumda açıktı; `Microsoft.NETFramework.ReferenceAssemblies.net48` paketi
+  açılıp `NET48_REF=<paket>/build/.NETFramework/v4.8 bash yerel/tip-denetimi.sh app/ReliosAra ReliosAra` (mono ve dotnet/wpf gerekmez;
+  kullanıcı kurulumu onayladı). Linux deneme programı: `dotnet build yerel/harness -c Release`, sonra `dotnet yerel/harness/bin/Release/net10.0/harness.dll <rapor>`.
+- Yerelde: tip denetimi geçti; Linux'ta 234 / 234. Yeni denetimler eski kodla düşüyor (uzantı ve geçiş: denendi). **GitHub sonucu GÖRÜLMEDİ.**
+- Bilinen, tasarım: başka diskteki dosyalar hiç bulunmaz (kullanıcının isteği; kullanıcıya söylendi). Kullanıcının bilgisayarında DENENMEDİ.
 
 ## DEVİR (18 Aralık 2026, 03:10): Ara 1.0.2, dal `surum-1.0.2`; önce bunu, sonra aşağıdaki 22:30'u oku
 01:32 kullanıcı: "titizlikle incele hata var mı"; hangisi diye sorulunca "İkisi de" (Kırp 1.0.1 ayrı: Kırp notu). Ara'da ikinci inceleme:

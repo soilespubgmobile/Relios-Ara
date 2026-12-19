@@ -5,8 +5,8 @@ namespace ReliosAra.Cekirdek;
 
 /// <summary>
 /// Dizinin diske kaydı (%LOCALAPPDATA%\Relios Ara\dizin.bin, sıkıştırılmış): program açılır açılmaz arama yapılabilsin diye.
-/// Yalnızca bu kullanıcı okuyabilir (kendi klasörü). Diskin seri numarası değiştiyse (başka disk) o disk kullanılmaz.
-/// Silinmiş öğeler kaydedilmez.
+/// Yalnızca bu kullanıcı okuyabilir (kendi klasörü). Diskin seri numarası değiştiyse (başka disk) o disk kullanılmaz; artık aranmayan
+/// diskin (önceki sürümün kaydındaki öbür diskler) öğeleri de alınmaz. Silinmiş öğeler kaydedilmez.
 /// </summary>
 internal static class Kayit
 {
@@ -224,8 +224,11 @@ internal static class Kayit
         }
     }
 
-    /// <summary>Kaydı okur; yoksa, bozuksa ya da sürümü farklıysa null.</summary>
-    public static Dizin? Oku(string? yol = null)
+    /// <summary>
+    /// Kaydı okur; yoksa, bozuksa ya da sürümü farklıysa null. <paramref name="aranan"/>: aranan diskler; verilirse kayıttaki öbür
+    /// disklerin öğeleri alınmaz ve o disklere hiç dokunulmaz (seri numaraları da sorulmaz). Verilmezse kayıttaki bütün diskler okunur.
+    /// </summary>
+    public static Dizin? Oku(string? yol = null, IEnumerable<string>? aranan = null)
     {
         yol ??= Yol;
         if (!File.Exists(yol))
@@ -254,10 +257,18 @@ internal static class Kayit
             var yarim = surum >= 2 && r.ReadBoolean();
             var kokSayisi = r.ReadInt32();
             var gecerli = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var izinli = aranan is null ? null : new HashSet<string>(aranan, StringComparer.OrdinalIgnoreCase);
+            var atilan = 0;
             for (var k = 0; k < kokSayisi; k++)
             {
                 var disk = r.ReadString();
                 var seri = r.ReadUInt32();
+                if (izinli is not null && !izinli.Contains(disk))
+                {
+                    atilan++; // artık aranmayan disk
+                    continue;
+                }
+
                 if (seri != 0 && seri == SeriNo(disk))
                 {
                     gecerli.Add(disk);
@@ -373,6 +384,7 @@ internal static class Kayit
 
             d.ToplamlariHesapla();
             d.Bekleyen = bekleyen;
+            d.KayittaAtilan = atilan;
             return d;
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or EndOfStreamException or UnauthorizedAccessException or OutOfMemoryException or ArgumentException or IndexOutOfRangeException or OverflowException)

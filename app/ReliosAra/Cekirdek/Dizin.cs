@@ -148,6 +148,7 @@ internal sealed class Dizin
     private readonly object _yaz = new();
     private int _sayi;
     private long _surum;
+    private long _toplamSurumu = -1;
 
     public Dizin(int kapasite = 1 << 16, int havuzKapasitesi = 0)
     {
@@ -214,6 +215,18 @@ internal sealed class Dizin
 
     /// <summary>Kayıttan okunan yarım dizinde (ilk tarama bitmeden kapatılmış) taranmayı bekleyen klasörler; tamam dizinde null.</summary>
     internal int[]? Bekleyen { get; set; }
+
+    /// <summary>Kayıttan okunurken alınmayan disk sayısı: kayıtta olup artık aranmayan diskler (önceki sürüm bütün diskleri kaydediyordu).</summary>
+    internal int KayittaAtilan { get; set; }
+
+    /// <summary>Kökler (kopya; yazanla aynı kilitte alınır: liste, kök eklenirken okunmasın).</summary>
+    public int[] KokleriAl()
+    {
+        lock (_yaz)
+        {
+            return Kokler.ToArray();
+        }
+    }
 
     public bool Klasor(int i) => (Bayrak[i] & BayrakKlasor) != 0;
 
@@ -550,6 +563,22 @@ internal sealed class Dizin
             // Hesap ayrı dizide yapılıp bir kerede yayımlanır (o sırada okuyan yarım toplam görmez).
             Toplam = toplam;
             Canli = canli;
+            _toplamSurumu = Surum;
+        }
+    }
+
+    /// <summary>
+    /// Klasör boyutları ve öğe sayısı son hesaplandığından beri dizin değiştiyse (canlı güncelleme) yeniden hesaplar; değişmediyse hiçbir şey
+    /// yapmaz. Değişiklikler de bu kilitte yapıldığı için arada kaçan değişiklik olmaz; aynı anda çağıranlar sırayla geçer.
+    /// </summary>
+    public void ToplamlariGuncelle()
+    {
+        lock (_yaz)
+        {
+            if (_toplamSurumu != Surum)
+            {
+                ToplamlariHesapla();
+            }
         }
     }
 
@@ -563,7 +592,7 @@ internal sealed class Dizin
 
         yol = yol.TrimEnd('\\');
         int k = -1, kokUzun = -1;
-        foreach (var r in Kokler.ToArray())
+        foreach (var r in KokleriAl())
         {
             if (Silindi(r))
             {
@@ -778,14 +807,15 @@ internal sealed class Dizin
 
     internal static bool Uyar(char[] kat, int bas, int uz, Sorgu q)
     {
-        // Uzantılardan biri (".jpg .png": ikisinden biriyle biten).
+        // Uzantılardan biri (".jpg .png": ikisinden biriyle biten). Adın tamamı uzantıysa da uyar (".gitignore" yazınca ".gitignore" adlı
+        // dosya: Windows'ta böyle bir adın uzantısı adın kendisidir; eskiden yalnızca daha uzun adlar bulunuyordu).
         var uzantilar = q.Uzantilar;
         if (uzantilar.Length > 0)
         {
             var uydu = false;
             foreach (var u in uzantilar)
             {
-                if (uz > u.Length && Esit(kat, bas + uz - u.Length, u, 0, u.Length))
+                if (uz >= u.Length && Esit(kat, bas + uz - u.Length, u, 0, u.Length))
                 {
                     uydu = true;
                     break;

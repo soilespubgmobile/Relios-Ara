@@ -23,6 +23,184 @@ internal static class BirimDenetimleri
         CanliYenilemeDenetimi(r);
         EszamanliDenetim(r);
         YolDenetimi(r);
+        DiskDenetimi(r);
+    }
+
+    /// <summary>
+    /// Aranan disk: yalnızca çalışan Windows'un kurulu olduğu disk. Önceki sürümün kaydındaki öbür disklerin öğeleri okunurken alınmaz
+    /// (o disklere hiç dokunulmaz: seri numaraları da sorulmaz).
+    /// </summary>
+    private static void DiskDenetimi(Rapor r)
+    {
+        foreach (var (yol, disk) in new (string?, string?)[]
+        {
+            (@"C:\Windows", "C:"), (@"d:\WINDOWS\system32", "D:"), ("C:", "C:"), ("e:/Windows", "E:"), (@"z:\", "Z:"), ("", null), (null, null), ("C", null),
+            (@"\\sunucu\paylasim\Windows", null), ("/usr/lib", null), ("CC:\\Windows", null), ("1:\\Windows", null), ("C:Windows", null), ("ç:\\x", null),
+        })
+        {
+            r.Esit(Tarayici.DiskAdi(yol), disk, "disk adı: " + (yol ?? "(yok)"));
+        }
+
+        r.Esit(Tarayici.SistemDiski(@"D:\Windows", @"C:\Windows\system32", "C:"), "D:", "sistem diski: Windows klasörünün diski (Windows D:'ye kuruluysa D:)");
+        r.Esit(Tarayici.SistemDiski("", null, "c:"), "C:", "sistem diski: Windows klasörü bilinmiyorsa sıradaki bilgi");
+        r.Esit(Tarayici.SistemDiski(null, "", @"\\sunucu\x"), "C:", "sistem diski: hiçbiri bilinmiyorsa C:");
+        var diskler = Tarayici.Diskler();
+        r.Dogru(diskler.Count == 1 && diskler[0].Length == 2 && diskler[0][0] >= 'A' && diskler[0][0] <= 'Z' && diskler[0][1] == ':' && diskler[0] == Tarayici.SistemDiski(),
+            "diskler: yalnızca Windows'un kurulu olduğu disk aranır (" + string.Join(" ", diskler) + ")");
+
+        // Önceki sürümün kaydı (iki disk): yalnızca aranan diskin öğeleri alınır.
+        var onceki = Kayit.SeriNo;
+        var klasor = Path.Combine(Path.GetTempPath(), "relios-ara-disk-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+        Directory.CreateDirectory(klasor);
+        try
+        {
+            var sorulan = new List<string>();
+            Kayit.SeriNo = disk =>
+            {
+                lock (sorulan)
+                {
+                    sorulan.Add(disk);
+                }
+
+                return 77;
+            };
+            var a = new Agac();
+            a.Ekle("C:");
+            a.Ekle("C:\\Belgeler");
+            a.Ekle("C:\\Belgeler\\rapor.pdf", 100, 1);
+            a.Ekle("D:");
+            a.Ekle("D:\\Arşiv");
+            a.Ekle("D:\\Arşiv\\rapor.pdf", 200, 2);
+            a.Ekle("D:\\Arşiv\\film.mkv", 300, 3);
+            a.Ekle("E:");
+            a.Ekle("E:\\yedek.zip", 400, 4);
+            a.D.ToplamlariHesapla();
+            var yol = Path.Combine(klasor, "eski.bin");
+            Kayit.Kaydet(a.D, yol);
+            sorulan.Clear();
+            var hepsi = Kayit.Oku(yol);
+            r.Dogru(hepsi is { Sayi: 9, KayittaAtilan: 0 } && hepsi.Bul("D:\\Arşiv\\film.mkv") >= 0, "kayıt: süzgeç verilmezse kayıttaki bütün diskler okunur");
+            sorulan.Clear();
+            var c = Kayit.Oku(yol, new[] { "c:" });
+            r.Dogru(c is { Sayi: 3, Canli: 3, KayittaAtilan: 2 }, "kayıt: yalnızca aranan diskin öğeleri alınır (" + (c?.Sayi ?? -1) + " öğe, alınmayan disk " + (c?.KayittaAtilan ?? -1) + ")");
+            r.Dogru(c is not null && c.Bul("C:\\Belgeler\\rapor.pdf") >= 0 && c.Bul("D:\\Arşiv\\rapor.pdf") < 0 && c.Bul("D:") < 0 && c.Bul("E:\\yedek.zip") < 0 &&
+                    c.Ara(new Sorgu("rapor"), CancellationToken.None).Length == 1 && c.Ara(new Sorgu("film"), CancellationToken.None).Length == 0 &&
+                    c.KokleriAl().Length == 1,
+                "kayıt: öbür disklerin öğeleri aramada yok, kök tek");
+            r.Esit(string.Join(" ", sorulan), "C:", "kayıt: öbür disklere dokunulmaz (seri numarası yalnızca aranan diskten sorulur)");
+            r.Esit(c is null ? -1 : c.Toplam[c.Bul("C:")], 100L, "kayıt: aranan diskin toplamı yalnızca kendi dosyaları");
+            var hicbiri = Kayit.Oku(yol, new[] { "F:" });
+            r.Dogru(hicbiri is { Sayi: 0, KayittaAtilan: 3 }, "kayıt: aranan disk kayıtta yoksa hiçbir öğe alınmaz");
+
+            // Yarım kalan ilk taramanın kaydı: öbür diskin taranmayı bekleyen klasörü beklenmez.
+            var yarim = Path.Combine(klasor, "eski-yarim.bin");
+            Kayit.Kaydet(a.D, yarim, new[] { a.No["C:\\Belgeler"], a.No["D:\\Arşiv"] });
+            var y = Kayit.Oku(yarim, new[] { "C:" });
+            r.Esit(y?.Bekleyen is null ? "(yok)" : string.Join("|", y.Bekleyen.Select(i => y.Yol(i))), "C:\\Belgeler", "kayıt: yarım dizinde yalnızca aranan diskin klasörü beklenir");
+        }
+        finally
+        {
+            Kayit.SeriNo = onceki;
+            try
+            {
+                Directory.Delete(klasor, true);
+            }
+            catch (IOException)
+            {
+            }
+        }
+    }
+
+    /// <summary>
+    /// Önceki sürümden geçiş, dizin yöneticisiyle (gerçek klasörlerle; iki klasör iki "disk" yerine): önceki sürüm bütün diskleri kaydediyordu.
+    /// Yeni sürüm kayıttan yalnızca aranan diskin öğelerini yükler (öbür diskin dosyaları ilk andan itibaren aramada yok), tarama bitince
+    /// kayıt yalnızca o diskle yeniden yazılır; tarama bitmeden kapatılırsa da öyle. Linux'ta deneme programı da çağırır.
+    /// </summary>
+    internal static void EskiKayit(Rapor r, string? gecici = null)
+    {
+        var kok = Path.Combine(gecici ?? Path.GetTempPath(), "relios-ara-gecis-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+        var a = Path.Combine(kok, "a");
+        var b = Path.Combine(kok, "b");
+        var kayit = Path.Combine(kok, "dizin.bin");
+        var kayit2 = Path.Combine(kok, "dizin2.bin");
+        using var kapi = new ManualResetEventSlim(true);
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(a, "alt"));
+            Directory.CreateDirectory(Path.Combine(b, "alt"));
+            File.WriteAllText(Path.Combine(a, "ragecis ortak.txt"), "a");
+            File.WriteAllText(Path.Combine(a, "alt", "ragecis yalnız a.txt"), "aa");
+            File.WriteAllText(Path.Combine(b, "ragecis ortak.txt"), "b");
+            File.WriteAllText(Path.Combine(b, "alt", "ragecis yalnız b.txt"), "bb");
+            int Say(Dizin d, string metin) => d.Ara(new Sorgu(metin), CancellationToken.None).Length;
+
+            // Önceki sürüm: iki "disk" de taranıp kaydedildi.
+            var m1 = new Merkez(new[] { a, b }) { KayitYolu = kayit };
+            _ = m1.Baslat(kayittanYukle: false, kaydet: true);
+            r.Dogru(Bekle(() => m1.Hazir && !m1.Taraniyor && File.Exists(kayit), 60000) && Say(m1.Dizin, "ragecis") == 4, "geçiş: önceki sürüm iki diski de taradı (4 dosya)");
+            m1.Dispose();
+            m1.KaydetGerekirse();
+            var eski = Kayit.Oku(kayit);
+            r.Dogru(eski is { KayittaAtilan: 0 } && Say(eski, "ragecis") == 4 && eski.KokleriAl().Length == 2, "geçiş: önceki sürümün kaydında iki disk var");
+            File.Copy(kayit, kayit2);
+
+            // Yeni sürüm: yalnızca a aranır. Tarama bekletilir: ilk bakılan, kayıttan yüklenen dizindir.
+            kapi.Reset();
+            Tarayici.KlasorBasina = () => kapi.Wait();
+            var m2 = new Merkez(new[] { a }) { KayitYolu = kayit };
+            _ = m2.Baslat(kayittanYukle: true, kaydet: true);
+            r.Dogru(Bekle(() => m2.Hazir && !m2.Yukleniyor, 30000) && m2.BitenTarama == 0, "geçiş: kayıt yüklendi (tarama daha bitmedi)");
+            var yuklenen = m2.Dizin;
+            r.Dogru(Say(yuklenen, "ragecis") == 2 && Say(yuklenen, "yalnız a") == 1 && Say(yuklenen, "yalnız b") == 0 && yuklenen.Bul(b) < 0 &&
+                    yuklenen.KokleriAl().Count(k => !yuklenen.Silindi(k)) == 1,
+                "geçiş: açılışta yalnızca aranan diskin dosyaları var (öbür diskinkiler yok: " + Say(yuklenen, "ragecis") + " dosya)");
+            kapi.Set();
+            r.Dogru(Bekle(() => m2.BitenTarama >= 1 && !m2.Taraniyor, 60000), "geçiş: tarama bitti");
+            r.Dogru(Say(m2.Dizin, "ragecis") == 2 && Say(m2.Dizin, "yalnız b") == 0 && string.Join("|", m2.Diskler) == a, "geçiş: taramadan sonra da yalnızca aranan disk");
+            r.Dogru(Bekle(() => Kayit.Oku(kayit) is { KayittaAtilan: 0 } k && k.KokleriAl().Length == 1 && Say(k, "yalnız b") == 0 && Say(k, "ragecis") == 2, 30000),
+                "geçiş: kayıt yalnızca aranan diskle yeniden yazıldı");
+            m2.Dispose();
+
+            // Tarama bitmeden kapatılırsa da kayıt yalnızca aranan diskle yazılır (öbür disklerin öğeleri dosyada kalmaz).
+            kapi.Reset();
+            var m3 = new Merkez(new[] { a }) { KayitYolu = kayit2 };
+            _ = m3.Baslat(kayittanYukle: true, kaydet: true);
+            r.Dogru(Bekle(() => m3.Hazir && !m3.Yukleniyor, 30000) && m3.BitenTarama == 0, "geçiş: ikinci açılışta kayıt yüklendi");
+            m3.Dispose();
+            m3.KaydetGerekirse();
+            kapi.Set();
+            var kalan = Kayit.Oku(kayit2);
+            r.Dogru(kalan is { KayittaAtilan: 0 } && kalan.KokleriAl().Length == 1 && Say(kalan, "ragecis") == 2 && Say(kalan, "yalnız b") == 0,
+                "geçiş: tarama bitmeden kapatılınca da kayıt yalnızca aranan diskle yazıldı");
+        }
+        finally
+        {
+            kapi.Set();
+            Tarayici.KlasorBasina = null;
+            try
+            {
+                Directory.Delete(kok, true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+    }
+
+    private static bool Bekle(Func<bool> kosul, int ms)
+    {
+        var saat = Stopwatch.StartNew();
+        while (!kosul())
+        {
+            if (saat.ElapsedMilliseconds > ms)
+            {
+                return false;
+            }
+
+            Thread.Sleep(20);
+        }
+
+        return true;
     }
 
     /// <summary>
@@ -210,6 +388,10 @@ internal static class BirimDenetimleri
         r.Dogru(U("rapor_son_2024.xlsx", "rapor*2024") && !U("2024 rapor.xlsx", "rapor*2024") && U("RAPOR2024", "rapor*2024"), "arama: * araya her şey (boş da)");
         r.Dogru(U("abc.txt", "a?c") && !U("ac.txt", "a?c") && U("belge.docx", ".do?x") && !U("belge.doc", ".do?x"), "arama: ? tek karakter (uzantıda da)");
         r.Dogru(U("ab-cd-ef", "a*c*e") && !U("ab-ef-cd", "a*c*e") && U("xyz", "?") && !U("ab", "a*b*c"), "arama: birden çok * sırayla");
+        // Adın tamamı uzantı olan dosyalar (".gitignore", ".env"): uzantısıyla aranınca bulunur (eskiden yalnızca daha uzun adlar bulunuyordu).
+        r.Dogru(U(".gitignore", ".gitignore") && U(".GitIgnore", "*.gitignore") && U("proje.gitignore", ".gitignore") && !U("gitignore", ".gitignore") &&
+                !U("x.gitignore2", ".gitignore"), "arama: adın tamamı uzantıysa da bulunur (.gitignore)");
+        r.Dogru(U(".env", ".env .txt") && U("not.txt", ".env .txt") && !U("env", ".env .txt") && U(".txt", ".txt"), "arama: uzantılardan biri, adın tamamı uzantıyken de");
     }
 
     // ------------------------------------------------------------------ dizin
@@ -334,6 +516,21 @@ internal static class BirimDenetimleri
         d.Ekle(yeni, "yeni.mp4", false, 77, Agac.T0, 0);
         r.Esit(d.Bul("C:\\Users\\relio\\Downloads\\yeni.mp4"), yeni + 1, "sil + yeniden ekle: aynı adla yeni klasör");
         r.Esit(Ara(a, "downloads\\").Length, 2, "sil + yeniden ekle: arama yeni klasörü buluyor");
+
+        // Klasör boyutları canlı değişikliklerden sonra (pencere sonuçları her yenilerken çağırır): değiştiyse yeniden hesaplanır, değişmediyse
+        // hesap yapılmaz. Yeni eklenen klasörün boyutu o ana kadar boştur (eskiden aramada hep boş kalıyordu).
+        r.Esit(d.Toplam[yeni], 0L, "toplamlar: yeni klasörün boyutu hesaplanana kadar boş");
+        d.ToplamlariGuncelle();
+        r.Dogru(d.Toplam[yeni] == 77 && d.Toplam[a.No["C:\\Users\\relio"]] == 5L + 7 + 3 + 4 + 77 && d.Canli == 20, "toplamlar: değişiklikten sonra güncellendi (yeni klasör 77 bayt)");
+        var hesaplanan = d.Toplam;
+        d.ToplamlariGuncelle();
+        r.Dogru(ReferenceEquals(d.Toplam, hesaplanan), "toplamlar: değişiklik yokken yeniden hesaplanmıyor");
+        d.Guncelle(yeni + 1, 1077, Agac.T0);
+        d.ToplamlariGuncelle();
+        r.Dogru(!ReferenceEquals(d.Toplam, hesaplanan) && d.Toplam[yeni] == 1077, "toplamlar: dosya büyüyünce klasörün boyutu da");
+        d.Sil(yeni + 1);
+        d.ToplamlariGuncelle();
+        r.Dogru(d.Toplam[yeni] == 0 && d.Canli == 19, "toplamlar: dosya silinince klasörün boyutu ve öğe sayısı");
     }
 
     // ------------------------------------------------------------------ sıralama

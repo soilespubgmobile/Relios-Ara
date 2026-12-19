@@ -1,8 +1,9 @@
 namespace ReliosAra.Cekirdek;
 
 /// <summary>
-/// Dizinin yöneticisi: açılışta kayıttan yükler (hemen aranabilsin), arkada diskleri baştan tarar ve yenisiyle değiştirir; program
+/// Dizinin yöneticisi: açılışta kayıttan yükler (hemen aranabilsin), arkada diski baştan tarar ve yenisiyle değiştirir; program
 /// açıkken Windows'un değişiklik bildirimleriyle (klasör izleme) dizini güncel tutar. Program kapanınca hiçbir şey çalışmaz.
+/// Programda yalnızca Windows'un kurulu olduğu disk aranır (<see cref="Tarayici.Diskler"/>); denetimler başka kökler verebilir.
 /// </summary>
 internal sealed class Merkez : IDisposable
 {
@@ -23,7 +24,6 @@ internal sealed class Merkez : IDisposable
     private Dizin? _kayitliDizin;
     private int _taranan;
     private int _beklenen;
-    private bool _toplamlarEski;
     private bool _yenidenTaranacak;
     private bool _kaydet = true;
     private string? _gunluk;
@@ -101,7 +101,8 @@ internal sealed class Merkez : IDisposable
                 try
                 {
                     var saat = System.Diagnostics.Stopwatch.StartNew();
-                    var kayitli = Kayit.Oku(KayitYolu);
+                    // Yalnızca aranan diskin öğeleri alınır: önceki sürümün kaydında öbür diskler de vardı; onlar okunmaz, aranmaz.
+                    var kayitli = Kayit.Oku(KayitYolu, Diskler);
                     if (kayitli is { Sayi: > 0 })
                     {
                         var yarim = kayitli.Bekleyen is not null;
@@ -117,8 +118,13 @@ internal sealed class Merkez : IDisposable
                                 }
                                 else
                                 {
-                                    _kayitliDizin = kayitli;
-                                    _kayitSurumu = kayitli.Surum;
+                                    // Kayıtta artık aranmayan disk varsa dosya yeniden yazılmalı (kapanışta da): "kaydedilmiş" sayılmaz.
+                                    if (kayitli.KayittaAtilan == 0)
+                                    {
+                                        _kayitliDizin = kayitli;
+                                        _kayitSurumu = kayitli.Surum;
+                                    }
+
                                     Hazir = true;
                                 }
                             }
@@ -126,7 +132,15 @@ internal sealed class Merkez : IDisposable
 
                         Gunluk.Yaz((yarim ? "Yarım kalan dizin kayıttan yüklendi: " : "Dizin kayıttan yüklendi: ") + kayitli.Sayi.ToString(CultureInfo.InvariantCulture) +
                                    " öğe, " + saat.ElapsedMilliseconds + " ms" +
-                                   (yarim ? ", " + kayitli.Bekleyen!.Length.ToString(CultureInfo.InvariantCulture) + " klasör taranmayı bekliyor" : ""));
+                                   (yarim ? ", " + kayitli.Bekleyen!.Length.ToString(CultureInfo.InvariantCulture) + " klasör taranmayı bekliyor" : "") +
+                                   (kayitli.KayittaAtilan > 0
+                                       ? " (kayıttaki " + kayitli.KayittaAtilan.ToString(CultureInfo.InvariantCulture) + " disk artık aranmıyor: alınmadı)"
+                                       : ""));
+                    }
+                    else if (kayitli is { KayittaAtilan: > 0 })
+                    {
+                        Gunluk.Yaz("Dizin kaydında aranan diskin öğesi yok (kayıttaki " + kayitli.KayittaAtilan.ToString(CultureInfo.InvariantCulture) +
+                                   " disk artık aranmıyor): disk baştan taranacak");
                     }
                 }
                 catch (Exception ex)
@@ -145,7 +159,7 @@ internal sealed class Merkez : IDisposable
         });
     }
 
-    /// <summary>Diskleri baştan tarar; bitince dizin yenisiyle değişir.</summary>
+    /// <summary>Diski (denetimlerde: verilen kökleri) baştan tarar; bitince dizin yenisiyle değişir.</summary>
     public async Task TaraAsync()
     {
         lock (_kilit)
@@ -211,7 +225,7 @@ internal sealed class Merkez : IDisposable
                 // Kökü dizinde olmayan diskler (ilk taramada daha başlanmamış ya da sonradan eklenmiş) baştan taranır.
                 foreach (var disk in Diskler)
                 {
-                    if (!yeni.Kokler.Any(r => !yeni.Silindi(r) && string.Equals(yeni.Ad(r), disk, StringComparison.OrdinalIgnoreCase)))
+                    if (!yeni.KokleriAl().Any(r => !yeni.Silindi(r) && string.Equals(yeni.Ad(r), disk, StringComparison.OrdinalIgnoreCase)))
                     {
                         Tarayici.DiskiBaslat(yeni, disk, ilk.Yiginlar[disk]);
                     }
@@ -525,6 +539,11 @@ internal sealed class Merkez : IDisposable
     {
         // Bildirimler bir süre birikir (aynı klasör art arda değişebilir).
         Thread.Sleep(400);
+        if (_kapanis.IsCancellationRequested)
+        {
+            return;
+        }
+
         List<string> klasorler;
         lock (_kilit)
         {
@@ -547,6 +566,12 @@ internal sealed class Merkez : IDisposable
         var degisti = false;
         foreach (var k in klasorler)
         {
+            // Program kapanıyorsa kalan klasörler işlenmez (kapanış beklemesin; sonraki açılışta disk zaten denetlenir).
+            if (_kapanis.IsCancellationRequested)
+            {
+                break;
+            }
+
             try
             {
                 degisti |= KlasoruYenile(d, k, liste);
@@ -559,18 +584,7 @@ internal sealed class Merkez : IDisposable
 
         if (degisti)
         {
-            _toplamlarEski = true;
             Degisti?.Invoke();
-        }
-    }
-
-    /// <summary>Klasör boyutları canlı güncellemelerden sonra yeniden hesaplanır (yer kaplayanlar gösterilirken).</summary>
-    public void ToplamlariGuncelle()
-    {
-        if (_toplamlarEski)
-        {
-            _toplamlarEski = false;
-            Dizin.ToplamlariHesapla();
         }
     }
 
