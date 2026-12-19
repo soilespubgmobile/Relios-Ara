@@ -72,7 +72,15 @@ internal static class Kabuk
                 return "Bu öğe artık yok (taşınmış ya da silinmiş olabilir).";
             }
 
-            using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(yol) { UseShellExecute = true });
+            var bilgi = new System.Diagnostics.ProcessStartInfo(yol) { UseShellExecute = true };
+            // Gezgin'deki çift tık gibi, açılan program ya da betik kendi klasöründe başlar. Yoksa Relios Ara'nın o anki çalışma klasöründe
+            // başlardı: dosyalarını göreli yolla arayan program onları bulamaz, .bat / .cmd dosyası yanlış klasörde çalışırdı.
+            if (File.Exists(yol) && Tarayici.Ust(yol) is { Length: > 0 } klasor && Directory.Exists(klasor))
+            {
+                bilgi.WorkingDirectory = klasor;
+            }
+
+            using var p = System.Diagnostics.Process.Start(bilgi);
             return null;
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException or ArgumentException or NotSupportedException)

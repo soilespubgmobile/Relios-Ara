@@ -503,12 +503,42 @@ internal static partial class Denetimler
             var gezinme = w.Liste.SelectedIndex == 1 && OdakliSatir(w) == 1;
             r.Dogru(gezinme, "odak: listede aşağı ok sonraki satıra geçiyor (seçili " + w.Liste.SelectedIndex.ToString(CultureInfo.InvariantCulture) + ", odak " + OdakYeri(w) + ")");
 
-            // Yoklama (bilgi): düzeltme olmadan, liste doğrudan yenilenince odak ne oluyor.
+            // Yoklamalar (bilgi; denetim değil): düzeltme olmadan ne oluyordu. Liste doğrudan yenilenir (programın odağı geri veren kodu
+            // çalışmaz) ve tuş yalnızca listeye verilir (pencerenin kendi tuş işleyicisi atlanır): önceki sürümdeki davranış.
+            void EskiTus(Key tus)
+            {
+                if (Keyboard.FocusedElement is UIElement h && PresentationSource.FromVisual(w) is { } ks)
+                {
+                    h.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, ks, Environment.TickCount, tus) { RoutedEvent = Keyboard.KeyDownEvent });
+                }
+            }
+
+            string Sec() => w.Liste.SelectedIndex.ToString(CultureInfo.InvariantCulture);
+
+            // (1) Sıralama değişince olduğu gibi: liste yenilenir, seçim kalkar.
             w.Sonuclar.Ayarla(w.Sonuclar.Dizin, w.Sonuclar.Sonuclar);
             w.Liste.UpdateLayout();
             await Task.Delay(150);
-            r.Yaz("Yoklama: liste doğrudan (düzeltme olmadan) yenilenince klavye odağı " + OdakYeri(w) + (w.Liste.IsKeyboardFocusWithin ? " (listede kaldı)" : " (listeden gitti)") +
-                  ", seçili satır " + w.Liste.SelectedIndex.ToString(CultureInfo.InvariantCulture));
+            var y1 = OdakYeri(w) + ", seçili satır " + Sec();
+            EskiTus(Key.Down);
+            await Task.Delay(100);
+            r.Yaz("Yoklama 1 (düzeltme olmadan; 1. satır seçili ve odaktayken liste yenilenir, seçim kalkar): klavye odağı " + y1 +
+                  "; aşağı ok → seçili satır " + Sec() + ", odak " + OdakYeri(w));
+
+            // (2) Canlı yenilemede olduğu gibi: liste yenilenir, seçim aynı satıra geri konur.
+            w.Liste.SelectedIndex = 2;
+            w.Liste.UpdateLayout();
+            (w.Liste.ItemContainerGenerator.ContainerFromIndex(2) as ListBoxItem)?.Focus();
+            var y2once = OdakYeri(w);
+            w.Sonuclar.Ayarla(w.Sonuclar.Dizin, w.Sonuclar.Sonuclar);
+            w.Liste.SelectedIndex = 2;
+            w.Liste.UpdateLayout();
+            await Task.Delay(150);
+            var y2 = OdakYeri(w) + ", seçili satır " + Sec();
+            EskiTus(Key.Down);
+            await Task.Delay(100);
+            r.Yaz("Yoklama 2 (düzeltme olmadan; odak " + y2once + " iken liste yenilenir, seçim 2. satıra geri konur): klavye odağı " + y2 +
+                  "; aşağı ok → seçili satır " + Sec() + " (3 olmalıydı), odak " + OdakYeri(w));
 
             // Odak hiçbir satırda değilken (eskiden liste her yenilendiğinde) ok tuşu yine listeye girer.
             Keyboard.ClearFocus();
@@ -605,6 +635,29 @@ internal static partial class Denetimler
 
         r.Dogru(deneyKlasoru >= 0 && tuhafSatir == tuhafAd, "yasak karakterli ad sonuçlarda hata vermeden gösteriliyor (" + tuhafSatir.Replace('\u0001', '?') + ")");
         r.Esit(tuhafAcma, Kabuk.YasakKarakter, "yasak karakterli ad: açılmak istenince anlaşılır ileti");
+
+        // "Aç", Gezgin'deki çift tık gibi dosyayı kendi klasöründe başlatır (eskiden Relios Ara'nın çalışma klasöründe başlıyordu: .bat / .cmd
+        // dosyası yanlış klasörde çalışır, dosyalarını göreli yolla arayan program onları bulamazdı). Küçük bir betik, başladığı klasörü yazar.
+        var betikKlasoru = Path.Combine(ekKlasor, "raac betik");
+        Directory.CreateDirectory(betikKlasoru);
+        var betik = Path.Combine(betikKlasoru, "nerede.cmd");
+        var betikCiktisi = Path.Combine(betikKlasoru, "calisma-klasoru.txt");
+        File.WriteAllText(betik, "@echo off\r\ncd > \"%~dp0calisma-klasoru.txt\"\r\n", System.Text.Encoding.ASCII);
+        var betikHatasi = Kabuk.Ac(betik);
+        var betikBitti = await Bekle(() => File.Exists(betikCiktisi) && new FileInfo(betikCiktisi).Length > 0, 30000);
+        await Task.Delay(300);
+        string betikYeri;
+        try
+        {
+            betikYeri = betikBitti ? File.ReadAllText(betikCiktisi, System.Text.Encoding.Default).Trim() : "(betik çıktı yazmadı)";
+        }
+        catch (IOException ex)
+        {
+            betikYeri = "(okunamadı: " + ex.Message + ")";
+        }
+
+        r.Dogru(betikHatasi is null && string.Equals(betikYeri.TrimEnd('\\'), betikKlasoru, StringComparison.OrdinalIgnoreCase),
+            "Aç: dosya kendi klasöründe başlatılıyor (" + (betikHatasi ?? betikYeri) + "; programın çalışma klasörü " + Environment.CurrentDirectory + ")");
         await YazAsync(w, "");
 
         // Kayıtlı dizinle açılış: diskler taranmadan hemen aranabilir. Arkadaki denetim sürerken durum yazısı dizinin öğe sayısını ve

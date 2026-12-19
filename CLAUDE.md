@@ -46,6 +46,9 @@ taşır: dal `surum-1.0.2`'nin (8c0a720, CI 50185332374 yeşil) üstünde). Bu o
    artık odak almazlar (öbür düğmeler gibi).
    (f) Küçükler: `Dizin.Kokler` kilitsiz okunuyordu (`KokleriAl`); kapanışta bekleyen canlı güncellemeler artık işlenmez (kapanış beklemez;
    açılışta disk zaten denetlenir).
+   (g) "Aç" (Enter, çift tık) dosyayı Relios Ara'nın o anki çalışma klasöründe başlatıyordu; Gezgin'deki çift tık dosyanın kendi klasöründe
+   başlatır. Dosyalarını göreli yolla arayan program onları bulamaz, .bat / .cmd yanlış klasörde çalışırdı. Şimdi `Kabuk.Ac` çalışma
+   klasörünü dosyanın klasörü yapar. Pencere denetimi: başladığı klasörü yazan küçük bir .cmd açılır (ikinci commit).
 5. **Denetimler:** birimde disk adı / sistem diski, çok diskli eski kaydın süzülmesi, toplamlar, uzantı; `BirimDenetimleri.EskiKayit`
    (iki klasör iki "disk" yerine: eski kayıt yüklenince öbür diskin dosyaları ilk andan itibaren yok, kayıt yeniden yazılır; Linux deneme
    programı ve Windows'ta dizin denetimi çağırır). Dizin denetimi: `Diskler()` tek ve Windows'un `SystemDrive`'ı; makinede başka sabit disk
@@ -56,7 +59,14 @@ taşır: dal `surum-1.0.2`'nin (8c0a720, CI 50185332374 yeşil) üstünde). Bu o
 - **Yerel tip denetimi artık gerçek 4.8 tanımlarıyla:** NuGet bu oturumda açıktı; `Microsoft.NETFramework.ReferenceAssemblies.net48` paketi
   açılıp `NET48_REF=<paket>/build/.NETFramework/v4.8 bash yerel/tip-denetimi.sh app/ReliosAra ReliosAra` (mono ve dotnet/wpf gerekmez;
   kullanıcı kurulumu onayladı). Linux deneme programı: `dotnet build yerel/harness -c Release`, sonra `dotnet yerel/harness/bin/Release/net10.0/harness.dll <rapor>`.
-- Yerelde: tip denetimi geçti; Linux'ta 234 / 234. Yeni denetimler eski kodla düşüyor (uzantı ve geçiş: denendi). **GitHub sonucu GÖRÜLMEDİ.**
+- Yerelde: tip denetimi geçti; Linux'ta 234 / 234. Yeni denetimler eski kodla düşüyor (uzantı ve geçiş: denendi).
+- **8dec2cc'nin CI'ı (50547570564, workflow_dispatch; bu dal iş akışının push dallarında yok): iki Windows'ta yeşil**, 12-14 dk: birim 245 + 245,
+  dizin 70, pencere 90, açılış tamam. İki makinede de D: vardı: "öbür disk (D:) taranmadı", "öbür disk izlenmiyor" geçti; açılışta günlükteki
+  3 taramanın hepsi yalnızca C:. Klavye odağı denetimleri atlanmadı (pencere odağı aldı). Ekran görüntüleri `01-ilk-tarama` ("C: diski ilk
+  kez taranıyor…", "C: taranıyor… N öğe") ve `08-sonuc-yok` ("Yalnızca C: diski aranır…", sağ altta "N öğe · C: · güncel") düzgün.
+  **(d) için yoklama:** düzeltme olmadan liste yenilenince klavye odağı kaybolmuyor, satırdan LİSTENİN KENDİSİNE geçiyor (seçim kalkıyor);
+  o hâlde ok tuşunun ne yaptığını ikinci commit'teki "Yoklama 1 / 2" satırları yazar. Exe 333.312 bayt (denetimler exe'nin içinde).
+- **İkinci commit (bu):** (g) ve denetimi, iki yoklama satırı. Tip denetimi geçti. **GitHub sonucu GÖRÜLMEDİ.**
 - Bilinen, tasarım: başka diskteki dosyalar hiç bulunmaz (kullanıcının isteği; kullanıcıya söylendi). Kullanıcının bilgisayarında DENENMEDİ.
 
 ## DEVİR (18 Aralık 2026, 03:10): Ara 1.0.2, dal `surum-1.0.2`; önce bunu, sonra aşağıdaki 22:30'u oku
