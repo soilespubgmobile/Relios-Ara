@@ -5,7 +5,7 @@ internete bağlanan hiçbir kodu yoktur. Kurulum ve yönetici izni gerektirmez; 
 
 **Yalnızca Windows'un kurulu olduğu disk aranır** (çoğu bilgisayarda `C:`). Öbür diskler, USB bellekler ve ağ sürücüleri taranmaz,
 izlenmez; onlardaki dosyalar sonuçlarda çıkmaz. Disk seçme ayarı yoktur. Bilgisayarda birden çok Windows kuruluysa, o an açık olan
-Windows'un diski aranır; hangi diskin arandığı pencerenin sağ altında yazar.
+Windows'un diski aranır; hangi diskin arandığı ve programın sürümü pencerenin sağ altında yazar.
 
 ## Ne yapar
 
@@ -17,12 +17,19 @@ Windows'un diski aranır; hangi diskin arandığı pencerenin sağ altında yaza
   - Ters bölü: klasör ipucu, tam yolda geçmeli (`downloads\ .mp4`, `projeler\relios`).
   - Tür: Tümü, Klasör, Video, Resim, Ses, Belge, Arşiv, Program.
   - Değiştirilme (bugün, bu hafta, bu ay, bu yıl) ve boyut (100 MB+, 1 GB+) seçenekleri.
-  - Windows'un ve programların kendi dosyaları (diskin kökündeki Windows, Program Files…; AppData, gizli dosyalar, noktayla başlayan
-    klasörler) ayrılır; kaç tane olduğu altta yazar, "göster" ile listeye girer.
-- **Son değişenler:** en son kaydedilen ya da değişen dosyaların (Windows'un ve programların kendi dosyaları hariç).
-- **Yer kaplayanlar:** en büyük dosyalar ya da (içindekilerin toplamına göre) en büyük klasörler.
+- **Son değişenler:** en son kaydedilen ya da değişen dosyalar.
+- **Yer kaplayanlar:**
+  - **Dosyalar:** diskteki en büyük dosyalar.
+  - **Klasörler:** klasör klasör gezilir. Bulunduğun klasörün içindekiler (dosyalar ve klasörler birlikte) boyuta göre listelenir;
+    altta öğe sayısı ve toplam yazar. İç içe klasörler ayrı satır olmadığı için aynı yer iki kez görünmez. Bir klasöre girmek için
+    çift tıkla ya da Enter; **Üst klasör** (Alt + ↑; liste seçiliyken Backspace) bir üste çıkar. Yazınca o klasörün altındakiler süzülür.
 - **Kopyalar:** aynı ad ve boyuttaki dosyalar, fazladan kapladıkları yere göre. Birini seçince grubun içerikleri okunup karşılaştırılır
   (bulutta olan dosyalar indirilmesin diye okunmaz).
+- **Sistem dosyaları** (Windows'un ve programların kendi dosyaları: diskin kökündeki Windows, Program Files…; AppData, gizli dosyalar,
+  noktayla başlayan klasörler): alttaki "göster / gizle" düğmesi dört görünümde de aynıdır. Ara, Son değişenler ve Kopyalar'da baştan
+  gizlidirler (kaç tane gizlendiği yazar); Yer kaplayanlar'da baştan gösterilirler (yer hesabı eksik kalmasın). Düğmeye basınca seçimin
+  bütün görünümlerde geçerli olur (program kapanana kadar). Klasörlerde gezerken bir sistem klasörünün içine kendin girersen içindekiler
+  gizlenmez.
 - Sütun başlığına tıklayınca sıralama: ad, klasör, boyut, değiştirilme.
 - Seçili öğe: **Aç** (Enter, çift tık), **Klasörünü aç** (Ctrl + Enter; Gezgin'de seçili olarak), **Yolu kopyala** (Ctrl + C),
   sağ tık menüsü, başka bir programa sürükleyip bırakma.
@@ -34,7 +41,8 @@ Windows'un diski aranır; hangi diskin arandığı pencerenin sağ altında yaza
 |---|---|
 | Yazmak | Arama (liste seçiliyken de) |
 | ↓ | Sonuçlara geç |
-| Enter | Aç (yazıp hemen basınca: yeni sonuçların ilki) |
+| Enter | Aç (yazıp hemen basınca: yeni sonuçların ilki); klasörlerde gezerken klasörün içine gir |
+| Alt + ↑, Backspace | Üst klasör (Yer kaplayanlar > Klasörler; Backspace liste seçiliyken) |
 | Ctrl + Enter | Klasörünü aç |
 | Ctrl + C | Yolu kopyala |
 | Esc | Aramayı temizle |
@@ -64,5 +72,6 @@ C# WPF, .NET Framework 4.8 (Windows 10 ve 11'in kendi parçası). Derleme ve bü
   diskli kaydı dahil), aranan disk, eşzamanlı okuma / yazma, derlenmiş programda ağ kodu yok (İngilizce ve Türkçe dil ayarıyla).
 - `--dizin-kontrol`: gerçek disk (Türkçe adlar, uzun yol, bağlantı döngüsü, gizli dosya, 3 GB dosya), Windows'un bağımsız
   listesiyle birebir karşılaştırma, canlı güncelleme, Windows'un diskinde hız ve bellek; makinedeki öbür disk taranmıyor ve izlenmiyor.
-- `--pencere-kontrol`: gerçek pencereyle uçtan uca (arama, görünümler, Enter, klavye odağı, klasör boyutları), ekran görüntüleri.
+- `--pencere-kontrol`: gerçek pencereyle uçtan uca (arama, görünümler, Enter, klavye odağı, klasör boyutları, klasörlerde gezme,
+  sistem dosyaları düğmesi, sürüm yazısı), ekran görüntüleri.
 - Açılış denetimi: gerçek program, tek pencere, kayıt, boştayken işlemci, kapanınca hiçbir şey çalışmıyor.

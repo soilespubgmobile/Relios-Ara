@@ -12,6 +12,50 @@ Kullanıcıyla her zaman Türkçe konuş. Kısa ve doğrudan ol. Depo herkese a�
 - GitHub koşusunu canlı izleme; ~30 dk sonra bak.
 - Arka planda sürekli çalışan bir şey olmayacak: program kapanınca hiçbir şey çalışmaz (hizmet, görev, başlangıç kaydı yok).
 - **20 Aralık 2026: Ara yalnızca çalışan Windows'un kurulu olduğu diski arar; öbür diskleri görmez. Disk seçme ekranı yok** (aşağıdaki devir).
+- **20 Aralık 2026, 05:05: "2 - 3 - 5 YAP AMA SORUNSUZ KUSURSUZ STABİL ÇEVRIMDIŞI OLSUN"** (7 maddelik listeden: sistem dosyaları düğmesi bütün
+  görünümlerde, sürüm pencerede, Yer kaplayanlar'da klasörün içine girme; aşağıdaki 06:30 deviri). 4 (çoklu seçim), 6 (Ctrl + C dosyayı da
+  kopyalasın), 7 (Geri Dönüşüm Kutusu'na gönder) istenmedi: yapma.
+
+## DEVİR (20 Aralık 2026, 06:30): Ara 1.2.0, dal `claude/project-thread-cgbonj`; önce bunu, sonra aşağıdaki 01:40'ı oku
+Kullanıcı 04:25: "VAR MI MANTIKSIZ BİRŞEY ARA DA ?", "FİKRİN VAR MI DAHA İYİ OLMASI İÇİN?". Kod değiştirilmeden 7 maddelik liste verildi:
+1 Yer kaplayanlar > Klasörler'de iç içe klasörler ayrı satır, aynı yer üst üste görünüyor; 2 sistem dosyaları üç görünümde üç ayrı kural;
+3 sürüm pencerede yazmıyor; 4 çoklu seçim; 5 Yer kaplayanlar'da klasörün içine girme (1'i de çözer); 6 Ctrl + C dosyayı da kopyalasın;
+7 Geri Dönüşüm Kutusu'na gönder. 05:05: **"2 - 3 - 5 YAP AMA SORUNSUZ KUSURSUZ STABİL ÇEVRIMDIŞI OLSUN"**. Özellik: sürüm 1.2.0 (kullanıcının
+elinde 1.1.0 adlı exe var; 1.1.0 yayımlanmadı, 1.2.0 onu da içerir). **main'e ve yayına kullanıcı onaylamadan dokunma: 1.1.0 için sorulan
+onay yanıtsız kaldı, 1.2.0 için yeniden sorulacak.**
+
+1. **Sistem dosyaları düğmesi dört görünümde (2).** `AnaPencere._sistemSecimi` (bool?): düğmeye basılınca seçim bütün görünümlerde geçerli
+   (program kapanana kadar; kaydedilmez). Basılmadıysa her görünüm önceki öntanımlısında kalır (`SistemGosteriliyor`): Yer kaplayanlar'da
+   gösterilir (yer hesabı eksik kalmasın: AppData, Program Files en çok yer kaplayanlardır), Ara / Son değişenler / Kopyalar'da gizli.
+   Yani hiçbir görünümün ilk hâli değişmedi; Son değişenler ve Yer kaplayanlar düğmeyi kazandı. Düğme yazısı: gösteriliyorsa "sistem
+   dosyaları gösteriliyor · gizle"; gizliyse "N sistem dosyası gizli · göster", sayılmadıysa "sistem dosyaları gizli · göster". Sayı Ara'da
+   ve klasörün içinde tam; Son değişenler ve Yer kaplayanlar > Dosyalar'da liste dolmadıysa tam, dolduysa (1000) sayılmaz:
+   `Siralayici.Ilkler` sistem kuralına yalnızca gerektiği kadar öğede bakar (hız eskisi gibi; `AramaSonucu.Gizli` -1). Kopyalar eskisi gibi
+   sayısız. Gizlenen yoksa düğme görünmez. Ortak süzgeç `Siralayici.SistemsizSuz`.
+2. **Sürüm sağ altta (3):** `_surumYazi` "sürüm 1.2.0" (yenile düğmesinin sağında, soluk; `Sabitler.Surum`).
+3. **Klasörlerde gezme (5; 1'i de çözer).** Yer kaplayanlar > Klasörler artık içinde bulunulan klasörün (`_icKlasor`: yol; null: diskin kökü;
+   her aramada `Dizin.Bul` ile çözülür, çünkü yeni dizinde öğe numaraları değişir) doğrudan içindekileri gösterir: dosyalar ve klasörler
+   birlikte, boyuta göre (`Siralayici.Icindekiler`); altta "N öğe · toplam X" (satırların toplamı). İç içe klasörler ayrı satır olmadığı
+   için aynı yer iki kez görünmez. Süzgeç yazılıysa o klasörün altındaki (her derinlikte) uyanların en büyük 1000'i. Klasörde Enter / çift
+   tık / ilk düğme / sağ tık menüsünün ilk satırı "İçine gir" (`IcineGirilir`, `IcineGir`); dosyada "Aç". Üstte yol satırı ve "Üst klasör"
+   (`UstKlasor`; Alt + ↑, liste odaktayken Backspace; kökte sönük); çıkılan klasör seçili gelir (`_secilecekYol`). Girince ve çıkınca süzgeç
+   temizlenir. Klasör dizinde yoksa (içindeyken silindi) "Bu klasör artık yok…"; `UstYol` o zaman yoldan bir basamak yukarı çıkar.
+   Bağlantı (junction) klasörü: içi taranmadığı için boş, yazısı bunu söyler. Sistem dosyaları gizliyken: klasörün içinde gizli işaretli
+   öğeler ayrılır, düğmede sayısı ve kapladığı yer yazar ("1 sistem öğesi gizli (1,9 MB) · göster"); içine girilen klasörün kendisi sistem
+   yeri ise (`Siralayici.SistemYeri`: Windows, AppData, noktalı klasör…; kullanıcı kendisi girdi) içindekiler ayrılmaz. Arama kutusundan
+   Enter, seçim yokken: ilk satır klasörse içine girer, dosyaysa yalnızca seçer (art arda Enter bir dosyayı kendiliğinden açmasın).
+   İlk taramada eskisi gibi "Klasör boyutları disk tarandıktan sonra gösterilir."
+4. **Bu sırada bulunan hata:** basılı tutulan Enter yineleniyordu (seçili dosya art arda açılırdı; bütün görünümlerde). Şimdi yinelenen
+   Enter işlenmez (`e.IsRepeat`).
+5. **Denetimler:** birimde `GezmeVeSistemDenetimi` (klasörün içi, toplamlar, süzgeç, `Altinda`, sistem yeri, ayırma ve sayma, `Ilkler`,
+   silinen klasör). Pencerede: sürüm yazısı (metin, yeri, exe'nin sürüm bilgisi); Son değişenler ve Yer kaplayanlar'da düğme, seçimin
+   bütün görünümlerde geçerli olduğu; diskin kökü (yalnızca doğrudan içindekiler, "Üst klasör" sönük), deneme klasörünün içi (7 satır,
+   sıra, "7 öğe · toplam …"), "İçine gir" / "Aç" yazısı, Enter ve çift tıkla girme, dosyada açma, üst klasör (çıkılan seçili), klasörün
+   içinde süzme, gizli dosya (sayı + kapladığı yer), sistem klasörünün içi, içindeyken silinen klasör; klavyeyle (benzetilen tuşlar): Enter,
+   Backspace, Alt + ↑ (olay WPF'in iç işleviyle "Alt ile basıldı" diye işaretlenir; işaretlenemezse "atlandı" yazar). Ekran görüntüleri
+   `07-yer-kaplayanlar-klasorler` (kök), yeni `12-klasorun-ici`.
+- Yerelde: tip denetimi geçti (gerçek 4.8 tanımlarıyla); Linux'ta 264 / 264. **GitHub sonucu GÖRÜLMEDİ.**
+- Kullanıcının bilgisayarında DENENMEDİ; tuş ve fare olayları denetimde benzetilir.
 
 ## DEVİR (20 Aralık 2026, 01:40): Ara 1.1.0, dal `claude/project-thread-cgbonj`; önce bunu, sonra aşağıdaki 03:10'u oku
 Kullanıcı 20 Aralık 00:29: Ara'da hangi disklerin aranacağı seçilebilsin, "hata varsa da çöz"; "mantıklı ve sorunsuz kusursuz olsun",
@@ -75,7 +119,7 @@ taşır: dal `surum-1.0.2`'nin (8c0a720, CI 50185332374 yeşil) üstünde). Bu o
   kaybolmuyordu); düzeltmeyle 2 → 3. Tuş ve fare olayları denetimde benzetilir (gerçek klavye değil).
   Exe 335.872 bayt, SHA-256 `b67515c319e7b432fea5c46e17c50c3d3dc35e8999644b704d018d982f38744c` (günlükten çıkarıldı, SHA uyuyor); kullanıcıya
   denemesi için `Relios-Ara-1.1.0.exe` adıyla verildi. Bu commit yalnızca not.
-- **Bekleyen: kullanıcının onayı** (main'e alma + 1.1.0 yayını soruldu). Onay gelirse: main bu dalın ucuna ileri sarılır (1.0.2'yi de taşır),
+- **Bekleyen: kullanıcının onayı** (main'e alma + 1.1.0 yayını soruldu; yanıt gelmeden 1.2.0 istendi: yukarıdaki 06:30). Onay gelirse: main bu dalın ucuna ileri sarılır (1.0.2'yi de taşır),
   yayın etiketi `v1.1.0`, hedef `main`, başlık "Relios Ara 1.1.0"; yayını önceki sürümlerde kullanıcı kendisi açtı (oturum açamıyordu).
 - Bilinen, tasarım: başka diskteki dosyalar hiç bulunmaz (kullanıcının isteği; kullanıcıya söylendi). Kullanıcının bilgisayarında DENENMEDİ.
 

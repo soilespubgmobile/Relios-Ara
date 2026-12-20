@@ -17,6 +17,7 @@ internal static class BirimDenetimleri
         DizinDenetimi(r);
         SiralamaDenetimi(r);
         KisiselDenetimi(r);
+        GezmeVeSistemDenetimi(r);
         KayitDenetimi(r);
         BicimDenetimi(r);
         SuzgecVeKopyaDenetimi(r);
@@ -599,6 +600,93 @@ internal static class BirimDenetimleri
         r.Esit(string.Join("|", k), "büyük.iso|Kırp.exe|KIRP.txt|Fatura Ocak.PDF|tatil-2024.mp4",
             "son değişenler: Windows, AppData, gizli dosya, noktalı klasör ve gelecek tarihli dosya hariç, yeniden eskiye");
         r.Esit(Siralayici.Kisisel(a.D, yeni, 2).Length, 2, "son değişenler: sınır");
+    }
+
+    /// <summary>
+    /// 1.2.0: sistem dosyaları düğmesi bütün görünümlerde (listenin başından seçme, sayma), "Yer kaplayanlar > Klasörler"de klasörün
+    /// içindekiler (iç içe klasörler ayrı satır değil), içine girilen sistem klasörü.
+    /// </summary>
+    private static void GezmeVeSistemDenetimi(Rapor r)
+    {
+        var a = OrnekAgac();
+        var d = a.D;
+        var yok = CancellationToken.None;
+        string Adlar(IEnumerable<int> ogeler) => string.Join("|", ogeler.Select(d.Ad));
+        int[] Buyukten(int[] ogeler) => Siralayici.Sirala(d, (int[])ogeler.Clone(), Siralama.Boyut, true, yok);
+        var bos = new Sorgu("");
+
+        // Klasörün doğrudan içindekiler: iç içe klasörler ayrı satır olmaz, satırların toplamı klasörün toplamıdır.
+        var kok = Siralayici.Icindekiler(d, a.No["C:"], bos, yok);
+        r.Esit(Adlar(Buyukten(kok)), "Proje|Windows|Users", "klasörün içi: diskin kökünde yalnızca doğrudan içindekiler, büyükten küçüğe");
+        r.Esit(Siralayici.Yer(d, kok), d.Toplam[a.No["C:"]], "klasörün içi: satırların toplamı diskin toplamı (aynı yer iki kez sayılmıyor)");
+        var relio = a.No["C:\\Users\\relio"];
+        var ic = Siralayici.Icindekiler(d, relio, bos, yok);
+        r.Esit(Adlar(Buyukten(ic)), "Downloads|.gizli|AppData|gelecek.txt|gizli-dosya.txt", "klasörün içi: dosyalar ve klasörler birlikte, boyuta göre");
+        r.Esit(Siralayici.Yer(d, ic), d.Toplam[relio], "klasörün içi: satırların toplamı klasörün toplamı");
+        r.Esit(Siralayici.Yer(d, ic), 3029L, "klasörün içi: toplam (3010 + 7 + 5 + 4 + 3)");
+        r.Esit(Siralayici.Icindekiler(d, a.No["C:\\Users\\Public"], bos, yok).Length, 0, "klasörün içi: boş klasör");
+        r.Esit(Siralayici.Icindekiler(d, a.No["C:\\Proje\\bağlantı"], bos, yok).Length, 0, "klasörün içi: bağlantının içi yok");
+        r.Dogru(Siralayici.Icindekiler(d, -1, bos, yok).Length == 0 && Siralayici.Icindekiler(d, d.Sayi, bos, yok).Length == 0 &&
+                Siralayici.Icindekiler(d, a.No["C:\\Proje\\büyük.iso"], bos, yok).Length == 0, "klasörün içi: olmayan öğe ve dosya için boş (hata yok)");
+
+        // Süzgeç yazılıysa klasörün altındaki (her derinlikte) uyanlar; başka klasördekiler değil.
+        r.Esit(Adlar(Siralayici.Icindekiler(d, relio, new Sorgu(".txt"), yok).OrderBy(i => d.Ad(i), StringComparer.Ordinal)),
+            "KIRP.txt|gelecek.txt|gizli-dosya.txt|log.txt|not.txt", "klasörün içi: süzgeç alt klasörlerdekileri de bulur");
+        r.Esit(Adlar(Siralayici.Icindekiler(d, a.No["C:\\Users\\relio\\Downloads"], new Sorgu(".txt"), yok)), "KIRP.txt", "klasörün içi: süzgeç yalnızca o klasörün altında");
+        r.Esit(Siralayici.Icindekiler(d, a.No["C:\\Proje"], new Sorgu(".txt"), yok).Length, 0, "klasörün içi: süzgece uyan yoksa boş");
+        r.Esit(Adlar(Siralayici.Icindekiler(d, a.No["C:"], new Sorgu("relios"), yok)), "Relios", "klasörün içi: süzgeç klasörleri de bulur");
+        var kirp = a.No["C:\\Proje\\Relios\\Kırp.exe"];
+        r.Dogru(Siralayici.Altinda(d, kirp, a.No["C:\\Proje"]) && Siralayici.Altinda(d, kirp, a.No["C:"]) && !Siralayici.Altinda(d, kirp, a.No["C:\\Users"]) &&
+                !Siralayici.Altinda(d, a.No["C:\\Proje"], a.No["C:\\Proje"]) && !Siralayici.Altinda(d, a.No["C:"], a.No["C:"]) && !Siralayici.Altinda(d, -1, a.No["C:"]),
+            "klasörün altında: her derinlikte; klasörün kendisi ve başka dal değil");
+
+        // Sistem yeri: içine girilen klasörün içindekilerin hepsi sistem dosyası sayılıyorsa (kullanıcı kendisi girdi) ayrılmazlar.
+        r.Dogru(Siralayici.SistemYeri(d, a.No["C:\\Windows"]) && Siralayici.SistemYeri(d, a.No["C:\\Windows\\System32"]) &&
+                Siralayici.SistemYeri(d, a.No["C:\\Users\\relio\\AppData"]) && Siralayici.SistemYeri(d, a.No["C:\\Users\\relio\\.gizli"]),
+            "sistem yeri: Windows ve altı, AppData, noktalı klasör");
+        r.Dogru(!Siralayici.SistemYeri(d, a.No["C:"]) && !Siralayici.SistemYeri(d, relio) && !Siralayici.SistemYeri(d, a.No["C:\\Proje"]) && !Siralayici.SistemYeri(d, -1),
+            "sistem yeri: disk kökü, kullanıcı klasörü, proje klasörü değil");
+        var ob = new Dictionary<int, bool>();
+        r.Dogru(ic.All(i => Siralayici.Sistem(d, i, ob) == ((d.Bayrak[i] & Dizin.BayrakGizli) != 0)),
+            "sistem yeri olmayan klasörün doğrudan içindekilerde yalnızca gizli işaretliler sistem sayılır");
+
+        // Sistem dosyalarını ayırma ve sayma (bütün görünümlerde aynı kural).
+        var dosyalar = d.Ara(new Sorgu("", 255, klasorler: false), yok);
+        var kisisel = Siralayici.SistemsizSuz(d, dosyalar, out var ayrilan, yok);
+        r.Dogru(ayrilan == 4 && kisisel.Length == dosyalar.Length - 4 && !kisisel.Any(i => Siralayici.Sistem(d, i, ob)),
+            "sistem ayırma: 4 sistem dosyası ayrıldı (kernel32.dll, log.txt, not.txt, gizli-dosya.txt)");
+        var tek = new[] { a.No["C:\\Proje\\büyük.iso"] };
+        r.Dogru(ReferenceEquals(Siralayici.SistemsizSuz(d, tek, out var hic, yok), tek) && hic == 0, "sistem ayırma: ayrılan yoksa liste aynen kalır, sayı 0");
+        var ayiklanan = Siralayici.SistemsizSuz(d, ic, out var gizliSayi, yok);
+        r.Dogru(gizliSayi == 1 && Siralayici.Yer(d, ic) - Siralayici.Yer(d, ayiklanan) == 3, "klasörün içi: gizlenen 1 öğe (gizli-dosya.txt), kapladığı yer 3 bayt");
+
+        // Listenin başından seçme: en büyük dosyalar, sistem dosyaları atlanarak ya da atlanmadan; atlananların sayısı.
+        var buyukten = Buyukten(dosyalar);
+        r.Esit(Adlar(Siralayici.Ilkler(d, buyukten, 100, sistemDahil: true, zamanKurali: false, out var s1)),
+            "büyük.iso|Kırp.exe|kernel32.dll|Fatura Ocak.PDF|tatil-2024.mp4|KIRP.txt|not.txt|log.txt|gelecek.txt|gizli-dosya.txt", "en büyükler: sistem dosyalarıyla (öntanımlı)");
+        r.Esit(s1, 0, "en büyükler: sistem dosyaları gösterilirken atlanan yok");
+        r.Esit(Adlar(Siralayici.Ilkler(d, buyukten, 100, sistemDahil: false, zamanKurali: false, out var s2)),
+            "büyük.iso|Kırp.exe|Fatura Ocak.PDF|tatil-2024.mp4|KIRP.txt|gelecek.txt", "en büyükler: sistem dosyaları gizliyken (zaman kuralı yok: gelecek tarihli de çıkar)");
+        r.Esit(s2, 4, "en büyükler: listenin sonuna kadar bakıldıysa atlanan sistem dosyası sayısı tam");
+        r.Esit(Adlar(Siralayici.Ilkler(d, buyukten, 2, sistemDahil: false, zamanKurali: false, out var s3)), "büyük.iso|Kırp.exe", "en büyükler: sınır");
+        r.Esit(s3, -1, "en büyükler: liste dolunca gerisine bakılmaz (atlanan sayılmadı: -1)");
+        r.Esit(Adlar(Siralayici.Ilkler(d, buyukten, 3, sistemDahil: true, zamanKurali: false, out var s4)) + " " + s4, "büyük.iso|Kırp.exe|kernel32.dll 0",
+            "en büyükler: sistem dosyalarıyla sınır (atlanan 0)");
+        r.Dogru(Siralayici.Ilkler(d, Array.Empty<int>(), 10, false, true, out var s5).Length == 0 && s5 == 0, "en büyükler: boş liste");
+
+        // Son değişenler: sistem dosyaları gösterilince de zamanı gelecekte olan çıkmaz.
+        var yeni = Siralayici.Sirala(d, (int[])dosyalar.Clone(), Siralama.Tarih, true, yok);
+        r.Esit(Adlar(Siralayici.Kisisel(d, yeni, 100, sistemDahil: true)),
+            "log.txt|gizli-dosya.txt|not.txt|kernel32.dll|büyük.iso|Kırp.exe|KIRP.txt|Fatura Ocak.PDF|tatil-2024.mp4",
+            "son değişenler: sistem dosyalarıyla (gelecek tarihli yine hariç)");
+        r.Esit(Adlar(Siralayici.Ilkler(d, yeni, 100, sistemDahil: false, zamanKurali: true, out var s6)) + " " + s6,
+            "büyük.iso|Kırp.exe|KIRP.txt|Fatura Ocak.PDF|tatil-2024.mp4 4", "son değişenler: sistem dosyaları gizliyken, atlanan 4");
+
+        // Silinen klasör: içindekiler boş (pencere "bu klasör artık yok" yazar), üst klasörün içinde de görünmez.
+        var indirilenler = a.No["C:\\Users\\relio\\Downloads"];
+        d.Sil(indirilenler);
+        r.Dogru(Siralayici.Icindekiler(d, indirilenler, bos, yok).Length == 0 && d.Bul("C:\\Users\\relio\\Downloads") < 0 &&
+                !Siralayici.Icindekiler(d, relio, bos, yok).Contains(indirilenler), "klasörün içi: silinen klasör boş, üstünün içinde görünmüyor");
     }
 
     // ------------------------------------------------------------------ kayıt

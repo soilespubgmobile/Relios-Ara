@@ -20,6 +20,7 @@ internal static class Parca
     public const string SUyari = "";
     public const string SGecmis = "";
     public const string SAyarlar = "";
+    public const string SYukari = "\uE74A";
     public const string SGeri = "";
     public const string SGuc = "";
     public const string SKucult = "";

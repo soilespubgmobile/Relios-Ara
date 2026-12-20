@@ -51,7 +51,14 @@ internal sealed class AnaPencere : Window
     private readonly FrameworkElement _filtreSatiri;
     private readonly Button _sistemDugmesi;
     private readonly Button _klasorDugmesi;
+    private readonly Button _acDugmesi;
+    private readonly TextBlock _acYazi;
     private readonly TextBlock _sistemYazi;
+    private readonly TextBlock _surumYazi;
+    private readonly FrameworkElement _yolSatiri;
+    private readonly Button _ustDugmesi;
+    private readonly TextBlock _yolYazi;
+    private MenuItem? _menuAc;
     private readonly Dictionary<string, int[]> _karsilastirmalar = new();
     private readonly Dictionary<Siralama, TextBlock> _basliklar = new();
     private readonly RadioButton[] _gorunumDugmeleri = new RadioButton[4];
@@ -72,8 +79,23 @@ internal sealed class AnaPencere : Window
     private DateTime _sonCanliYenileme = DateTime.MinValue;
     private int _tarih;
     private int _boyutSiniri;
-    private bool _sistemGoster;
+    /// <summary>
+    /// Sistem dosyaları için kullanıcının seçimi (düğmeye basınca; bütün görünümlerde geçerli, program kapanana kadar). Seçilmediyse (null)
+    /// her görünüm kendi öntanımlısındadır: yer kaplayanlarda gösterilir (yer hesabı eksik kalmasın), öbürlerinde gizlidir.
+    /// </summary>
+    private bool? _sistemSecimi;
+
+    /// <summary>Gizlenen sistem dosyası sayısı; -1: sayılmadı (gizli olabilir).</summary>
     private int _gizliSistem;
+
+    /// <summary>Klasörün içindekilerde gizlenen sistem öğelerinin kapladığı yer; -1: yok / hesaplanmadı.</summary>
+    private long _gizliBoyut = -1;
+
+    /// <summary>"Yer kaplayanlar > Klasörler"de içindekileri gösterilen klasörün yolu; null: diskin kökü.</summary>
+    private string? _icKlasor;
+
+    /// <summary>Üst klasöre çıkılınca, sonuçlar gelince seçilecek öğe (çıkılan klasör).</summary>
+    private string? _secilecekYol;
     private List<int[]> _gruplar = new();
     private Dictionary<int, int> _grupNo = new();
     private CancellationTokenSource? _karsilastirmaIptal;
@@ -137,6 +159,7 @@ internal sealed class AnaPencere : Window
             // Yazılanın sonuçları gelene kadar listede eski sonuçlar durur (bkz. EnterBas); yeni yazı, bekleyen Enter'ı da bırakır.
             _aramaBekliyor = true;
             _bekleyenEnter = 0;
+            _secilecekYol = null;
             _gecikme!.Stop();
             _gecikme.Start();
         };
@@ -146,8 +169,8 @@ internal sealed class AnaPencere : Window
         foreach (var (g, ad, ipucu) in new[]
                  {
                      (Gorunum.Ara, "Ara", "Adında yazdıkların geçen dosya ve klasörler"),
-                     (Gorunum.SonDegisenler, "Son değişenler", "En son kaydedilen ya da değişen dosyaların (Windows'un ve programların kendi dosyaları hariç)"),
-                     (Gorunum.YerKaplayanlar, "Yer kaplayanlar", "En büyük dosyalar ya da klasörler"),
+                     (Gorunum.SonDegisenler, "Son değişenler", "En son kaydedilen ya da değişen dosyalar (sistem dosyaları gizli; alttaki düğmeyle gösterilir)"),
+                     (Gorunum.YerKaplayanlar, "Yer kaplayanlar", "En büyük dosyalar; ya da klasör klasör gezerek neyin yer kapladığı"),
                      (Gorunum.Kopyalar, "Kopyalar", "Aynı ad ve boyuttaki dosyalar; birini seçince grubun içerikleri karşılaştırılır"),
                  })
         {
@@ -183,13 +206,19 @@ internal sealed class AnaPencere : Window
         }
 
         _boyutTurleri = new StackPanel { Orientation = Orientation.Horizontal };
-        foreach (var (k, ad, ipucu) in new[] { (false, "Dosyalar", "En büyük dosyalar"), (true, "Klasörler", "İçindekilerin toplamına göre en büyük klasörler") })
+        foreach (var (k, ad, ipucu) in new[]
+                 {
+                     (false, "Dosyalar", "Diskteki en büyük dosyalar"),
+                     (true, "Klasörler", "Klasör klasör: bulunduğun klasörün içindekiler, boyuta göre. Bir klasöre girmek için çift tıkla ya da Enter."),
+                 })
         {
             var r = Secenek(ad, "boyut", !k, ipucu, kucuk: true);
             var secilen = k;
             r.Checked += (_, _) =>
             {
                 _klasorBoyutlari = secilen;
+                _secilecekYol = null;
+                GezginiYaz();
                 Ara();
             };
             _boyutTurleri.Children.Add(r);
@@ -255,9 +284,25 @@ internal sealed class AnaPencere : Window
         filtreSatiri.Children.Add(tarihAlani);
         filtreSatiri.Children.Add(boyutAlani);
         _filtreSatiri = filtreSatiri;
+
+        // ---------- klasör yolu (yer kaplayanlar > klasörler) ----------
+        _ustDugmesi = Parca.Dugme("Üst klasör", "KucukIkincil", (_, _) => UstKlasor(), Parca.SYukari);
+        _ustDugmesi.Height = 30;
+        _ustDugmesi.Focusable = false;
+        _ustDugmesi.IsEnabled = false;
+        _ustDugmesi.ToolTip = "Bir üst klasöre çık (Alt + ↑; liste seçiliyken Backspace)";
+        _yolYazi = Parca.Yazi("", 13, "Yazi2");
+        _yolYazi.TextTrimming = TextTrimming.CharacterEllipsis;
+        _yolYazi.Margin = new Thickness(12, 0, 0, 0);
+        var yolSatiri = new DockPanel { Margin = new Thickness(0, 0, 0, 12), LastChildFill = true, Visibility = Visibility.Collapsed };
+        DockPanel.SetDock(_ustDugmesi, Dock.Left);
+        yolSatiri.Children.Add(_ustDugmesi);
+        yolSatiri.Children.Add(_yolYazi);
+        _yolSatiri = yolSatiri;
         var secimAlani = new StackPanel();
         secimAlani.Children.Add(secimSatiri);
         secimAlani.Children.Add(filtreSatiri);
+        secimAlani.Children.Add(yolSatiri);
 
         // ---------- sonuçlar ----------
         var baslik = new Grid { Margin = new Thickness(10, 0, 14, 0), Height = 34 };
@@ -309,9 +354,15 @@ internal sealed class AnaPencere : Window
         _liste.ContextMenu = SagTikMenusu();
         _liste.ContextMenuOpening += (_, e) =>
         {
-            if (Secili is null)
+            if (Secili is not { } s)
             {
                 e.Handled = true;
+                return;
+            }
+
+            if (_menuAc is not null)
+            {
+                _menuAc.Header = IcineGirilir(s) ? "İçine gir" : "Aç";
             }
         };
         _bosYazi = Parca.Yazi("", 14, "Yazi3", sar: true);
@@ -347,6 +398,8 @@ internal sealed class AnaPencere : Window
         ac.Focusable = false;
         klasor.Focusable = false;
         kopya.Focusable = false;
+        _acDugmesi = ac;
+        _acYazi = (TextBlock)((StackPanel)ac.Content).Children[1];
         _islemler = Parca.Yan(8, ac, klasor, kopya);
         _islemler.Visibility = Visibility.Collapsed;
         _islemler.Margin = new Thickness(0, 0, 14, 0);
@@ -361,10 +414,11 @@ internal sealed class AnaPencere : Window
             Margin = new Thickness(6, 0, 0, 0),
             Focusable = false,
             Visibility = Visibility.Collapsed,
-            ToolTip = "Windows'un ve programların kendi dosyaları: Windows, Program Files, AppData, gizli dosyalar, noktayla başlayan klasörler…",
+            ToolTip = "Windows'un ve programların kendi dosyaları: Windows, Program Files, AppData, gizli dosyalar, noktayla başlayan klasörler…\n" +
+                      "Seçimin bütün görünümlerde geçerli olur (program kapanana kadar).",
         };
         System.Windows.Automation.AutomationProperties.SetName(_sistemDugmesi, "Sistem dosyaları");
-        _sistemDugmesi.Click += (_, _) => SistemDosyalari(!_sistemGoster);
+        _sistemDugmesi.Click += (_, _) => SistemDosyalari(!SistemGosteriliyor(_gorunum));
         _dizinYazi = Parca.Yazi("", 12.5, "Yazi3");
         _donen = Parca.Donen(12, "Vurgu");
         _donen.Margin = new Thickness(0, 0, 6, 0);
@@ -383,9 +437,14 @@ internal sealed class AnaPencere : Window
         System.Windows.Automation.AutomationProperties.SetName(yenile, "Yeniden tara");
         yenile.Click += (_, _) => YenidenTara();
         var durum = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        // Hangi sürümün açık olduğu (eski exe ile yenisi karışmasın).
+        _surumYazi = Parca.Yazi("sürüm " + Sabitler.Surum, 12, "Yazi4");
+        _surumYazi.Margin = new Thickness(8, 0, 0, 0);
+        _surumYazi.ToolTip = Sabitler.Ad + " " + Sabitler.Surum;
         durum.Children.Add(_donen);
         durum.Children.Add(_dizinYazi);
         durum.Children.Add(yenile);
+        durum.Children.Add(_surumYazi);
         var solAlt = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         var sonucSatiri = new StackPanel { Orientation = Orientation.Horizontal };
         _sonucYazi.VerticalAlignment = VerticalAlignment.Center;
@@ -542,12 +601,29 @@ internal sealed class AnaPencere : Window
     /// <summary>Kopyalarda seçili grubun içerik karşılaştırması.</summary>
     internal string KopyaMetni => _gorunum == Gorunum.Kopyalar ? _secimYazi.Text : "";
 
-    /// <summary>Windows'un ve programların kendi dosyaları aramada ve kopyalarda gösterilsin mi.</summary>
+    /// <summary>Windows'un ve programların kendi dosyaları gösterilsin mi (düğmenin yaptığı: bütün görünümlerde geçerli).</summary>
     internal void SistemDosyalari(bool goster)
     {
-        _sistemGoster = goster;
+        _sistemSecimi = goster;
         Ara();
     }
+
+    /// <summary>Bu görünümde sistem dosyaları gösteriliyor mu: kullanıcının seçimi; seçmediyse yalnızca yer kaplayanlarda.</summary>
+    private bool SistemGosteriliyor(Gorunum g) => _sistemSecimi ?? g == Gorunum.YerKaplayanlar;
+
+    /// <summary>Sağ alttaki sürüm yazısı.</summary>
+    internal TextBlock SurumYazisi => _surumYazi;
+
+    /// <summary>Klasör yolu satırındaki yol (satır görünmüyorsa boş).</summary>
+    internal string YolMetni => _yolSatiri.Visibility == Visibility.Visible ? _yolYazi.Text : "";
+
+    internal Button UstDugmesi => _ustDugmesi;
+
+    /// <summary>İlk işlem düğmesinin yazısı: "Aç" ya da (klasörlerde gezerken, klasör seçiliyse) "İçine gir".</summary>
+    internal string AcMetni => _acYazi.Text;
+
+    /// <summary>"Yer kaplayanlar > Klasörler"de içindekileri gösterilen klasör; diskin kökünde null.</summary>
+    internal string? IcKlasor => _icKlasor;
 
     /// <summary>Program yeniden açılmak istendiğinde (zaten açıkken): arama kutusu seçili olarak öne gelir.</summary>
     internal void AramayaOdaklan()
@@ -595,7 +671,8 @@ internal sealed class AnaPencere : Window
         }
 
         var c = new ContextMenu();
-        c.Items.Add(Oge("Aç", Parca.SAc, "Enter", SeciliyiAc));
+        _menuAc = Oge("Aç", Parca.SAc, "Enter", SeciliyiAc);
+        c.Items.Add(_menuAc);
         c.Items.Add(Oge("Klasörünü aç", Parca.SKlasor, "Ctrl+Enter", SeciliKlasor));
         c.Items.Add(Oge("Yolu kopyala", Parca.SKopya, "Ctrl+C", YoluKopyala));
         return c;
@@ -624,13 +701,108 @@ internal sealed class AnaPencere : Window
             Gorunum.YerKaplayanlar or Gorunum.Kopyalar => (Siralama.Boyut, true),
             _ => (Siralama.Ad, false),
         };
-        _ipucu.Text = g switch
-        {
-            Gorunum.Ara => "Dosya ya da klasör adı yaz…",
-            _ => "Süz: ad, .uzantı ya da klasör\\  (boş: hepsi)",
-        };
+        _secilecekYol = null;
+        GezginiYaz();
         BasliklariYaz();
         Ara();
+    }
+
+    // ------------------------------------------------------------------ klasörlerde gezme (yer kaplayanlar > klasörler)
+
+    /// <summary>"Yer kaplayanlar > Klasörler": bulunulan klasörün içindekiler gösterilir, klasörlere girilerek gezilir.</summary>
+    private bool KlasorGezgini => _gorunum == Gorunum.YerKaplayanlar && _klasorBoyutlari;
+
+    /// <summary>Seçili öğenin ilk işlemi "içine gir" mi (klasörlerde gezerken klasör); değilse "aç".</summary>
+    private bool IcineGirilir(SonucSatiri s) => KlasorGezgini && s.KlasorMu;
+
+    /// <summary>Klasörün içine girer: listede yalnızca içindekiler kalır (süzgeç temizlenir).</summary>
+    internal void IcineGir(string yol)
+    {
+        if (!KlasorGezgini || string.IsNullOrEmpty(yol))
+        {
+            return;
+        }
+
+        _icKlasor = yol;
+        IcKlasorDegisti(null);
+    }
+
+    /// <summary>Bir üst klasöre çıkar; çıkılan klasör listede seçilir. Diskin kökünde hiçbir şey yapmaz.</summary>
+    internal void UstKlasor()
+    {
+        if (!KlasorGezgini || _icKlasor is not { } simdiki)
+        {
+            return;
+        }
+
+        _icKlasor = UstYol(_merkez.Dizin, simdiki);
+        IcKlasorDegisti(simdiki);
+    }
+
+    private void IcKlasorDegisti(string? secilecek)
+    {
+        // Yazılı süzgeç önceki klasör içindi: temizlenir (yazı değişince çalışan gecikmeli arama beklenmez, hemen aranır).
+        if (_kutu.Text.Length > 0)
+        {
+            _kutu.Clear();
+        }
+
+        _secilecekYol = secilecek;
+        _bekleyenEnter = 0;
+        GezginiYaz();
+        Ara();
+    }
+
+    /// <summary>
+    /// Bir üst klasörün yolu; üstü diskin kökü ise null. Klasör dizinde artık yoksa (silinmiş, taşınmış) yoldan bir basamak yukarı çıkılır;
+    /// o da yoksa sonraki basışta bir basamak daha (en sonunda kök).
+    /// </summary>
+    private static string? UstYol(Dizin d, string yol)
+    {
+        var tekKok = d.KokleriAl().Count(k => !d.Silindi(k)) == 1;
+        int ust;
+        var no = d.Bul(yol);
+        if (no >= 0)
+        {
+            ust = d.Ust[no];
+        }
+        else
+        {
+            var kisa = yol.TrimEnd('\\');
+            var k = kisa.LastIndexOf('\\');
+            if (k <= 0)
+            {
+                return null;
+            }
+
+            var ustYol = kisa.Substring(0, k);
+            ust = d.Bul(ustYol);
+            if (ust < 0)
+            {
+                return ustYol;
+            }
+        }
+
+        return ust < 0 || (tekKok && d.Ust[ust] < 0) ? null : d.Yol(ust);
+    }
+
+    /// <summary>Diskin kökünün yolu ("C:\"; denetimlerde birden çok kök verilirse "Diskler").</summary>
+    private string KokYazisi() => _merkez.Diskler.Count == 1 ? _merkez.Diskler[0].TrimEnd('\\') + "\\" : "Diskler";
+
+    /// <summary>Klasör yolu satırı ve arama kutusunun ipucu (görünüme ve içinde bulunulan klasöre göre).</summary>
+    private void GezginiYaz()
+    {
+        var gezgin = KlasorGezgini;
+        _yolSatiri.Visibility = gezgin ? Visibility.Visible : Visibility.Collapsed;
+        _ustDugmesi.IsEnabled = _icKlasor is not null;
+        var yol = _icKlasor ?? KokYazisi();
+        _yolYazi.Text = yol;
+        _yolYazi.ToolTip = yol;
+        _ipucu.Text = _gorunum == Gorunum.Ara
+            ? "Dosya ya da klasör adı yaz…"
+            : gezgin
+                ? "Bu klasörün içinde süz: ad ya da .uzantı  (boş: içindekiler)"
+                : "Süz: ad, .uzantı ya da klasör\\  (boş: hepsi)";
     }
 
     internal void SiralamaSec(Siralama s)
@@ -696,7 +868,9 @@ internal sealed class AnaPencere : Window
         var azalan = _azalan;
         var tarih = _tarih;
         var boyutSiniri = _boyutSiniri;
-        var sistemGoster = _sistemGoster;
+        var sistemGoster = SistemGosteriliyor(gorunum);
+        var gezgin = gorunum == Gorunum.YerKaplayanlar && klasorBoyutlari;
+        var icKlasor = _icKlasor;
         var ilkTarama = !_merkez.Hazir;
         if (gorunum == Gorunum.Ara && new Sorgu(metin, tur).Bos && tur == 255 && tarih == 0 && boyutSiniri == 0)
         {
@@ -705,7 +879,8 @@ internal sealed class AnaPencere : Window
             _gosterilenSurum = surum;
             _sonucYazi.Text = "";
             _gizliSistem = 0;
-            SistemDugmesiniYaz(gorunum);
+            _gizliBoyut = -1;
+            SistemDugmesiniYaz(gorunum, gezgin);
             BosGoster(_merkez.Yukleniyor
                 ? "Dizin açılıyor…"
                 : ilkTarama
@@ -723,14 +898,15 @@ internal sealed class AnaPencere : Window
             return;
         }
 
-        if (((gorunum == Gorunum.YerKaplayanlar && klasorBoyutlari) || gorunum == Gorunum.Kopyalar) && ilkTarama)
+        if ((gezgin || gorunum == Gorunum.Kopyalar) && ilkTarama)
         {
             _sonuclar.Ayarla(d, Array.Empty<int>());
             _gosterilenDizin = d;
             _gosterilenSurum = surum;
             _sonucYazi.Text = "";
-            _gizliSistem = 0;
-            SistemDugmesiniYaz(gorunum);
+            _gizliSistem = gorunum == Gorunum.Kopyalar && !sistemGoster ? -1 : 0;
+            _gizliBoyut = -1;
+            SistemDugmesiniYaz(gorunum, gezgin);
             BosGoster(gorunum == Gorunum.Kopyalar ? "Kopyalar disk tarandıktan sonra gösterilir." : "Klasör boyutları disk tarandıktan sonra gösterilir.");
             if (odakListede)
             {
@@ -754,10 +930,15 @@ internal sealed class AnaPencere : Window
                 d.ToplamlariGuncelle();
             }
 
+            if (gezgin)
+            {
+                return KlasorunIcindekileri(d, icKlasor, metin, sistemGoster, siralama, azalan, cts.Token);
+            }
+
             var q = gorunum switch
             {
                 Gorunum.SonDegisenler or Gorunum.Kopyalar => new Sorgu(metin, tur == Turler.Klasor ? (byte)255 : tur, klasorler: false, dosyalar: true),
-                Gorunum.YerKaplayanlar => new Sorgu(metin, 255, klasorler: klasorBoyutlari, dosyalar: !klasorBoyutlari),
+                Gorunum.YerKaplayanlar => new Sorgu(metin, 255, klasorler: false, dosyalar: true),
                 _ => new Sorgu(metin, tur) { EnEskiZaman = TarihSiniri(tarih), EnAzBoyut = boyutSiniri switch { 1 => 100L << 20, 2 => 1L << 30, _ => 0 } },
             };
             var sonuc = d.Ara(q, cts.Token);
@@ -766,33 +947,21 @@ internal sealed class AnaPencere : Window
             if (gorunum is Gorunum.Ara or Gorunum.Kopyalar && !sistemGoster)
             {
                 // Windows'un ve programların kendi dosyaları ayrılır (sayısı yazılır; istenirse gösterilir).
-                var onbellek = new Dictionary<int, bool>();
-                var l = new List<int>(sonuc.Length);
-                foreach (var i in sonuc)
-                {
-                    if (Siralayici.Sistem(d, i, onbellek))
-                    {
-                        gizli++;
-                    }
-                    else
-                    {
-                        l.Add(i);
-                    }
-                }
-
-                sonuc = l.ToArray();
+                sonuc = Siralayici.SistemsizSuz(d, sonuc, out gizli, cts.Token);
                 cts.Token.ThrowIfCancellationRequested();
             }
 
             if (gorunum == Gorunum.Kopyalar)
             {
-                return KopyalariHazirla(d, sonuc, siralama, azalan, cts.Token);
+                // Kopyalarda sayı yazılmaz (ayrılan dosya sayısı grup sayısı değildir): -1 "gizli olabilir".
+                return KopyalariHazirla(d, sonuc, siralama, azalan, sistemGoster ? 0 : -1, cts.Token);
             }
 
             if (gorunum == Gorunum.SonDegisenler)
             {
-                // Önce en yeniler seçilir (Windows'un ve programların dosyaları hariç), sonra istenen sıraya dizilir.
-                sonuc = Siralayici.Kisisel(d, Siralayici.Sirala(d, sonuc, Siralama.Tarih, true, cts.Token), SinirliListe);
+                // Önce en yeniler seçilir (sistem dosyaları, istenmediyse, atlanarak; zamanı olmayan ve gelecekte olanlar hep atlanır),
+                // sonra istenen sıraya dizilir.
+                sonuc = Siralayici.Ilkler(d, Siralayici.Sirala(d, sonuc, Siralama.Tarih, true, cts.Token), SinirliListe, sistemGoster, zamanKurali: true, out gizli);
                 if (siralama != Siralama.Tarih || !azalan)
                 {
                     sonuc = Siralayici.Sirala(d, sonuc, siralama, azalan, cts.Token);
@@ -800,8 +969,8 @@ internal sealed class AnaPencere : Window
             }
             else if (gorunum == Gorunum.YerKaplayanlar)
             {
-                sonuc = Siralayici.Sirala(d, sonuc, Siralama.Boyut, true, cts.Token);
-                sonuc = (klasorBoyutlari ? sonuc.Where(i => d.Ust[i] >= 0) : sonuc).Take(SinirliListe).ToArray();
+                // En büyük dosyalar (sistem dosyaları, gizlenmeleri istendiyse, atlanarak).
+                sonuc = Siralayici.Ilkler(d, Siralayici.Sirala(d, sonuc, Siralama.Boyut, true, cts.Token), SinirliListe, sistemGoster, zamanKurali: false, out gizli);
                 if (siralama != Siralama.Boyut || !azalan)
                 {
                     sonuc = Siralayici.Sirala(d, sonuc, siralama, azalan, cts.Token);
@@ -842,13 +1011,25 @@ internal sealed class AnaPencere : Window
                 // Canlı yenilemede seçim aynı öğede kalır: aramanın başladığı andaki değil şimdiki seçim (arama sürerken seçilmiş olabilir).
                 // Dizin yenisiyle değiştiyse (tarama bitti) öğe numaraları da değişmiştir: seçili öğe yeni dizinde yoluyla bulunur.
                 var seciliNo = -1;
-                if (canli && Secili is { } sec)
+                var kaydir = false;
+                if (_secilecekYol is { } gelinen)
+                {
+                    // Üst klasöre çıkıldı: çıkılan klasör seçilir ve görünür yere kaydırılır.
+                    _secilecekYol = null;
+                    if (gezgin)
+                    {
+                        seciliNo = d.Bul(gelinen);
+                        kaydir = true;
+                    }
+                }
+                else if (canli && Secili is { } sec)
                 {
                     seciliNo = ReferenceEquals(d, _sonuclar.Dizin) ? sec.No : d.Bul(sec.Yol);
                 }
 
                 _sonAramaSuresi = saat.Elapsed;
                 _gizliSistem = t.Result.Gizli;
+                _gizliBoyut = t.Result.GizliBoyut;
                 _gruplar = t.Result.Gruplar;
                 _grupNo = new Dictionary<int, int>();
                 for (var g = 0; g < _gruplar.Count; g++)
@@ -859,19 +1040,20 @@ internal sealed class AnaPencere : Window
                     }
                 }
 
-                SistemDugmesiniYaz(gorunum);
+                SistemDugmesiniYaz(gorunum, gezgin);
                 _sonuclar.Ayarla(d, sonuc);
                 _gosterilenDizin = d;
                 _gosterilenSurum = surum;
-                if (seciliNo >= 0)
+                var yer = seciliNo >= 0 ? Array.IndexOf(sonuc, seciliNo) : -1;
+                if (yer >= 0)
                 {
-                    var yer = Array.IndexOf(sonuc, seciliNo);
-                    if (yer >= 0)
+                    _liste.SelectedIndex = yer;
+                    if (kaydir)
                     {
-                        _liste.SelectedIndex = yer;
+                        _liste.ScrollIntoView(_sonuclar.Satir(yer));
                     }
                 }
-                else if (sonuc.Length > 0 && !canli)
+                else if (sonuc.Length > 0 && !canli && (seciliNo < 0 || kaydir))
                 {
                     _liste.ScrollIntoView(_sonuclar.Satir(0));
                 }
@@ -884,7 +1066,12 @@ internal sealed class AnaPencere : Window
                                         (_gruplar.Count < t.Result.GrupSayisi
                                             ? (siralama == Siralama.Boyut && azalan ? " · en büyük " : " · ilk ") + Bicim.Sayi(_gruplar.Count) + " grup gösteriliyor"
                                             : ""),
-                    _ => "En büyük " + Bicim.Sayi(sonuc.Length) + (klasorBoyutlari ? " klasör" : " dosya"),
+                    _ when gezgin => t.Result.Hal == KlasorHali.Yok
+                        ? ""
+                        : t.Result.Toplam >= 0
+                            ? Bicim.Sayi(sonuc.Length) + " öğe · toplam " + Bicim.Boyut(t.Result.Toplam)
+                            : (t.Result.Kirpildi ? "En büyük " : "") + Bicim.Sayi(sonuc.Length) + " öğe",
+                    _ => "En büyük " + Bicim.Sayi(sonuc.Length) + " dosya",
                 };
                 if (sonuc.Length == 0)
                 {
@@ -894,9 +1081,14 @@ internal sealed class AnaPencere : Window
                             ? "Henüz bulunamadı; " + DiskAdi() + " taranıyor…"
                             : gorunum == Gorunum.Kopyalar
                                 ? "Aynı ad ve boyutta dosya yok."
-                                : _gizliSistem > 0
-                                    ? "Sonuç yok; " + Bicim.Sayi(_gizliSistem) + " sistem dosyası gizli.\nGörmek için alttaki \"göster\"e tıkla."
-                                    : SonucYokYazisi());
+                                : gezgin && t.Result.Hal == KlasorHali.Yok
+                                    ? "Bu klasör artık yok: silinmiş, taşınmış ya da adı değişmiş olabilir.\nGeri dönmek için üstteki \"Üst klasör\"e tıkla."
+                                    : _gizliSistem > 0
+                                        ? "Sonuç yok; " + Bicim.Sayi(_gizliSistem) + (gezgin ? " sistem öğesi" : " sistem dosyası") +
+                                          " gizli.\nGörmek için alttaki \"göster\"e tıkla."
+                                        : gezgin
+                                            ? KlasorBosYazisi(t.Result.Hal, suzgecYok: t.Result.Toplam >= 0, kokte: icKlasor is null)
+                                            : SonucYokYazisi());
                 }
                 else
                 {
@@ -977,13 +1169,29 @@ internal sealed class AnaPencere : Window
             ? "Sonuç yok.\nYalnızca " + _merkez.Diskler[0] + " diski aranır (Windows'un kurulu olduğu disk)."
             : "Sonuç yok.";
 
+    /// <summary>Klasörlerde gezerken liste boşsa: klasör boş, bağlantı ya da süzgece uyan yok.</summary>
+    private string KlasorBosYazisi(KlasorHali hal, bool suzgecYok, bool kokte) =>
+        !suzgecYok
+            ? kokte ? SonucYokYazisi() : "Bu klasörde uyan öğe yok."
+            : hal == KlasorHali.Baglanti
+                ? "Bu klasör bir bağlantı: başka bir yeri gösterir, içindekiler taranmaz ve sayılmaz."
+                : "Bu klasör boş.";
+
     private void BosGoster(string? metin)
     {
         _bosYazi.Text = metin ?? "";
         _bosKutu.Visibility = metin is null ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    /// <summary>Aramanın sonucu: gösterilecek öğeler, ayrılan sistem dosyası sayısı; kopyalarda gruplar.</summary>
+    /// <summary>"Yer kaplayanlar > Klasörler"de içine girilen klasörün durumu.</summary>
+    private enum KlasorHali
+    {
+        Var,
+        Yok,
+        Baglanti,
+    }
+
+    /// <summary>Aramanın sonucu: gösterilecek öğeler, ayrılan sistem dosyası sayısı (-1: sayılmadı); kopyalarda gruplar.</summary>
     private sealed class AramaSonucu
     {
         public AramaSonucu(int[] sonuc, int gizli, List<int[]>? gruplar = null, int grupSayisi = 0, long fazla = 0)
@@ -1006,13 +1214,97 @@ internal sealed class AnaPencere : Window
 
         /// <summary>Bütün grupların fazladan kapladığı yer: boyut × (dosya sayısı − 1).</summary>
         public long Fazla { get; }
+
+        /// <summary>Klasörlerde gezerken: içine girilen klasör dizinde var mı, bağlantı mı.</summary>
+        public KlasorHali Hal { get; set; }
+
+        /// <summary>Klasörün içindekilerde (süzgeç yokken) ayrılan sistem öğelerinin kapladığı yer; yoksa -1.</summary>
+        public long GizliBoyut { get; set; } = -1;
+
+        /// <summary>Klasörün içindekilerde (süzgeç yokken) gösterilen öğelerin toplamı; süzgeç varsa -1.</summary>
+        public long Toplam { get; set; } = -1;
+
+        /// <summary>Süzgece uyanların yalnızca en büyükleri gösteriliyor.</summary>
+        public bool Kirpildi { get; set; }
+    }
+
+    /// <summary>
+    /// "Yer kaplayanlar > Klasörler": içinde bulunulan klasörün (yol null: diskin kökü) doğrudan içindekiler, boyuta göre: iç içe klasörler
+    /// ayrı satır olmadığı için aynı yer iki kez görünmez. Süzgeç yazılıysa klasörün altındaki (her derinlikte) uyanların en büyükleri.
+    /// Sistem öğeleri (gizlenmeleri istendiyse) ayrılır; içine girilen klasörün kendisi bir sistem klasörüyse (Windows, AppData…: kullanıcı
+    /// kendisi girdi) içindekiler ayrılmaz.
+    /// </summary>
+    private static AramaSonucu KlasorunIcindekileri(Dizin d, string? yol, string metin, bool sistemGoster, Siralama siralama, bool azalan, CancellationToken iptal)
+    {
+        var q = new Sorgu(metin, 255);
+        var hal = KlasorHali.Var;
+        var klasor = -1;
+        int[] aday;
+        if (yol is null)
+        {
+            var kokler = d.KokleriAl().Where(k => !d.Silindi(k)).ToArray();
+            if (kokler.Length == 1)
+            {
+                klasor = kokler[0];
+                aday = Siralayici.Icindekiler(d, klasor, q, iptal);
+            }
+            else
+            {
+                // Birden çok kök (program tek disk arar; yalnızca denetimlerde olur): köklerin kendileri listelenir.
+                aday = q.Bos ? kokler : d.Ara(q, iptal);
+            }
+        }
+        else
+        {
+            klasor = d.Bul(yol);
+            if (klasor < 0 || !d.Klasor(klasor))
+            {
+                return new AramaSonucu(Array.Empty<int>(), 0) { Hal = KlasorHali.Yok };
+            }
+
+            if ((d.Bayrak[klasor] & Dizin.BayrakBaglanti) != 0)
+            {
+                hal = KlasorHali.Baglanti;
+            }
+
+            aday = Siralayici.Icindekiler(d, klasor, q, iptal);
+        }
+
+        iptal.ThrowIfCancellationRequested();
+        var gizli = 0;
+        long gizliBoyut = -1;
+        if (!sistemGoster && !(klasor >= 0 && Siralayici.SistemYeri(d, klasor)))
+        {
+            var hepsi = q.Bos ? Siralayici.Yer(d, aday) : 0;
+            aday = Siralayici.SistemsizSuz(d, aday, out gizli, iptal);
+            if (q.Bos && gizli > 0)
+            {
+                gizliBoyut = Math.Max(0, hepsi - Siralayici.Yer(d, aday));
+            }
+        }
+
+        var sirali = Siralayici.Sirala(d, aday, Siralama.Boyut, true, iptal);
+        var kirpildi = false;
+        if (!q.Bos && sirali.Length > SinirliListe)
+        {
+            sirali = sirali.Take(SinirliListe).ToArray();
+            kirpildi = true;
+        }
+
+        var toplam = q.Bos ? Siralayici.Yer(d, sirali) : -1;
+        if (siralama != Siralama.Boyut || !azalan)
+        {
+            sirali = Siralayici.Sirala(d, sirali, siralama, azalan, iptal);
+        }
+
+        return new AramaSonucu(sirali, gizli) { Hal = hal, GizliBoyut = gizliBoyut, Toplam = toplam, Kirpildi = kirpildi };
     }
 
     /// <summary>
     /// Kopya grupları: seçilen sütuna göre sıralı (öntanımlı: fazladan kapladıkları yer, büyükten), grubun dosyaları klasörlerine göre.
     /// Gruplar bölünmeden en çok <see cref="SinirliListe"/> satır.
     /// </summary>
-    private static AramaSonucu KopyalariHazirla(Dizin d, int[] aday, Siralama siralama, bool azalan, CancellationToken iptal)
+    private static AramaSonucu KopyalariHazirla(Dizin d, int[] aday, Siralama siralama, bool azalan, int gizli, CancellationToken iptal)
     {
         var gruplar = Kopyalar.Bul(d, aday, iptal);
         long Fazla(int[] g) => d.Boyut[g[0]] * (g.Length - 1);
@@ -1042,7 +1334,7 @@ internal sealed class AnaPencere : Window
             gosterilen.Add(uyeler);
         }
 
-        return new AramaSonucu(satirlar.ToArray(), 0, gosterilen, gruplar.Count, gruplar.Sum(Fazla));
+        return new AramaSonucu(satirlar.ToArray(), gizli, gosterilen, gruplar.Count, gruplar.Sum(Fazla));
     }
 
     /// <summary>Tarih seçeneğinin başlangıcı (FILETIME, UTC): bugün, bu hafta (pazartesiden), bu ay, bu yıl; 0: tarihe bakılmaz.</summary>
@@ -1059,15 +1351,21 @@ internal sealed class AnaPencere : Window
         };
     }
 
-    private void SistemDugmesiniYaz(Gorunum g)
+    /// <summary>
+    /// Sistem dosyaları düğmesi (bütün görünümlerde aynı): gösteriliyorsa "… gösteriliyor · gizle"; gizliyse kaç tanesinin gizlendiği
+    /// (sayılmadıysa yalnızca "gizli"), klasörün içindekilerde kapladıkları yer de. Gizlenen yoksa düğme görünmez.
+    /// </summary>
+    private void SistemDugmesiniYaz(Gorunum g, bool gezgin)
     {
-        var gorunsun = g == Gorunum.Kopyalar || (g == Gorunum.Ara && (_sistemGoster || _gizliSistem > 0));
-        _sistemDugmesi.Visibility = gorunsun ? Visibility.Visible : Visibility.Collapsed;
-        _sistemYazi.Text = _sistemGoster
+        var goster = SistemGosteriliyor(g);
+        _sistemDugmesi.Visibility = goster || _gizliSistem != 0 ? Visibility.Visible : Visibility.Collapsed;
+        _sistemYazi.Text = goster
             ? "sistem dosyaları gösteriliyor · gizle"
-            : g == Gorunum.Kopyalar
+            : _gizliSistem < 0
                 ? "sistem dosyaları gizli · göster"
-                : Bicim.Sayi(_gizliSistem) + " sistem dosyası gizli · göster";
+                : gezgin
+                    ? Bicim.Sayi(_gizliSistem) + " sistem öğesi gizli" + (_gizliBoyut >= 0 ? " (" + Bicim.Boyut(_gizliBoyut) + ")" : "") + " · göster"
+                    : Bicim.Sayi(_gizliSistem) + " sistem dosyası gizli · göster";
     }
 
     /// <summary>Kopyalarda seçili dosyanın grubu: içerikler (bir kez) karşılaştırılır, sonuç alta yazılır.</summary>
@@ -1163,6 +1461,16 @@ internal sealed class AnaPencere : Window
     {
         var s = Secili;
         _islemler.Visibility = s is null ? Visibility.Collapsed : Visibility.Visible;
+        // Klasörlerde gezerken klasörün ilk işlemi "içine gir" (Enter, çift tık, sağ tık menüsünün ilk satırı da).
+        var gir = s is not null && IcineGirilir(s);
+        var ad = gir ? "İçine gir" : "Aç";
+        if (_acYazi.Text != ad)
+        {
+            _acYazi.Text = ad;
+            _acDugmesi.ToolTip = gir ? "Bu klasörün içindekileri göster (Enter, çift tık)" : "Varsayılan programla aç (Enter, çift tık)";
+            System.Windows.Automation.AutomationProperties.SetName(_acDugmesi, ad);
+        }
+
         _secimYazi.Text = s?.Yol ?? "";
         _secimYazi.ToolTip = s?.Yol;
         if (_gorunum == Gorunum.Kopyalar)
@@ -1173,7 +1481,18 @@ internal sealed class AnaPencere : Window
 
     private void SeciliyiAc()
     {
-        if (Secili is { } s && Acici(s.Yol) is { } hata)
+        if (Secili is not { } s)
+        {
+            return;
+        }
+
+        if (IcineGirilir(s))
+        {
+            IcineGir(s.Yol);
+            return;
+        }
+
+        if (Acici(s.Yol) is { } hata)
         {
             Kutu.Goster(this, "Açılamadı", hata, uyari: true);
         }
@@ -1247,8 +1566,21 @@ internal sealed class AnaPencere : Window
     {
         var ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
         var shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+        // Alt + ↑: üst klasör (Gezgin'deki gibi; arama kutusundayken de). Alt ile basılan tuş "sistem tuşu" olarak gelir.
+        if (e.Key == Key.System && e.SystemKey == Key.Up && KlasorGezgini)
+        {
+            UstKlasor();
+            e.Handled = true;
+            return;
+        }
+
         switch (e.Key)
         {
+            case Key.Back when KlasorGezgini && !_kutu.IsKeyboardFocusWithin:
+                // Liste seçiliyken Backspace: üst klasör (arama kutusunda yazıyı siler).
+                UstKlasor();
+                e.Handled = true;
+                break;
             case Key.Escape:
                 _bekleyenEnter = 0;
                 if (_kutu.Text.Length > 0)
@@ -1276,7 +1608,12 @@ internal sealed class AnaPencere : Window
                 e.Handled = true;
                 break;
             case Key.Enter:
-                EnterBas(ctrl || shift);
+                // Basılı tutulan Enter yinelenmez (dosya art arda açılmasın, klasörlerin içine art arda girilmesin).
+                if (!e.IsRepeat)
+                {
+                    EnterBas(ctrl || shift);
+                }
+
                 e.Handled = true;
                 break;
             case Key.C when ctrl && !_kutu.IsKeyboardFocused:
@@ -1322,6 +1659,12 @@ internal sealed class AnaPencere : Window
         if (_kutu.IsKeyboardFocused && Secili is null && _sonuclar.Count > 0)
         {
             _liste.SelectedIndex = 0;
+            // Klasörlerde gezerken, önceden seçilmemiş bir DOSYA Enter ile açılmaz, yalnızca seçilir: arama kutusundan art arda Enter
+            // en büyük klasörlerin içine girer, sonunda karşısına çıkan dosyayı kendiliğinden açmaz (ikinci Enter açar).
+            if (!klasor && KlasorGezgini && Secili is { KlasorMu: false })
+            {
+                return;
+            }
         }
 
         if (klasor)
