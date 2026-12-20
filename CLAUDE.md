@@ -71,8 +71,20 @@ onay yanıtsız kaldı, 1.2.0 için yeniden sorulacak.**
 - **e8013b8'in CI'ı (50570830878, workflow_dispatch): iki Windows'ta yeşil** (12 dk): yeni denetimlerin hepsi geçti (sürüm "sürüm 1.2.0",
   sağ alt köşesi 1027, 753 / pencere 1044 × 780; diskin kökü 41 öğe · toplam 158 GB; deneme klasörü 7 öğe; çift tık, Enter, Backspace,
   Alt + ↑ (işaretleme çalıştı), silinen klasör). Ekran görüntüleri `07` ve `12`'ye bakıldı: yol satırı, sönük "Üst klasör", sürüm düzgün.
-- Yerelde (ikinci commit): tip denetimi geçti; Linux'ta 266 / 266. **İkinci commit'in GitHub sonucu GÖRÜLMEDİ.**
-- Kullanıcının bilgisayarında DENENMEDİ; tuş ve fare olayları denetimde benzetilir.
+- Yerelde (ikinci commit): tip denetimi geçti; Linux'ta 266 / 266.
+- **7401efb'nin (ikinci commit) CI'ı (50573687713, workflow_dispatch): iki Windows'ta yeşil** (14 dk): birim 277 + 277, dizin 70,
+  pencere 144, açılış tamam (ilk tarama + kayıt 16-23 sn, boşta 20 sn'de 1,1-1,3 sn işlemci, kapatıp hemen açınca pencere 314-317 ms;
+  günlükteki taramaların hepsi yalnızca C:). **Gerçek klavye denetimleri iki makinede de çalıştı (atlanmadı):** gerçek ↓ listeye geçti,
+  gerçek Backspace üst klasöre çıkardı, gerçek Alt + ↑ iki bırakma sırasıyla üst klasöre çıkardı, pencere menü kipine girmedi, sonraki
+  tuş listeye ulaştı. **Yoklama:** önlem kapalıyken de (önce Alt bırakılınca) pencere menü kipine GİRMEDİ (iki makinede): `PencereIletisi`
+  bu makinelerde gereksiz çıktı; zararsız olduğu (Alt + ↑ onunla da çalışıyor) ve başka Windows sürümlerine karşı önlem olduğu için kaldı.
+  Exe 384.000 bayt, SHA-256 `a3755e0389875ffa506690a6737b7a5186267f7e5c16e890b053722ab304ba87` (win10 günlüğünden, SHA uyuyor); kullanıcıya
+  denemesi için `Relios-Ara-1.2.0.exe` adıyla verildi. Ekran görüntüleri `06`, `07`, `12`'ye bakıldı. Bu commit yalnızca not.
+- **Bekleyen: kullanıcının onayı** (main'e alma + 1.2.0 yayını soruldu). Onay gelirse: main bu dalın ucuna ileri sarılır (1.0.2 ve 1.1.0'ı
+  da taşır), yayın etiketi `v1.2.0`, hedef `main`, başlık "Relios Ara 1.2.0"; yayını önceki sürümlerde kullanıcı kendisi açtı.
+- Kullanıcının bilgisayarında DENENMEDİ. Fare olayları (çift tık) denetimde benzetilir; klavye hem benzetilerek hem gerçek olaylarla denendi.
+- Bilinen, tasarım: sistem dosyaları seçimi yapıldıktan sonra "seçilmemiş" hâle dönülmez (Ara'da "göster" sonra "gizle" denince Yer
+  kaplayanlar da gizli kalır; düğme durumu söyler). Klasörlerde gezerken "Klasör" sütunu her satırda aynı yolu gösterir (süzünce farklı).
 
 ## DEVİR (20 Aralık 2026, 01:40): Ara 1.1.0, dal `claude/project-thread-cgbonj`; önce bunu, sonra aşağıdaki 03:10'u oku
 Kullanıcı 20 Aralık 00:29: Ara'da hangi disklerin aranacağı seçilebilsin, "hata varsa da çöz"; "mantıklı ve sorunsuz kusursuz olsun",
