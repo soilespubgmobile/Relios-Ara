@@ -96,6 +96,9 @@ internal sealed class AnaPencere : Window
 
     /// <summary>Üst klasöre çıkılınca, sonuçlar gelince seçilecek öğe (çıkılan klasör).</summary>
     private string? _secilecekYol;
+
+    /// <summary>Son basılan tuş, işlenen Alt + ↑ idi: ardından Alt bırakılınca pencere Windows'un menü kipine girmez (bkz. PencereIletisi).</summary>
+    private bool _altYukariIslendi;
     private List<int[]> _gruplar = new();
     private Dictionary<int, int> _grupNo = new();
     private CancellationTokenSource? _karsilastirmaIptal;
@@ -191,6 +194,7 @@ internal sealed class AnaPencere : Window
             r.Checked += (_, _) =>
             {
                 _tur = secilen;
+                _bekleyenEnter = 0;
                 Ara();
             };
             _turler.Children.Add(r);
@@ -218,6 +222,7 @@ internal sealed class AnaPencere : Window
             {
                 _klasorBoyutlari = secilen;
                 _secilecekYol = null;
+                _bekleyenEnter = 0;
                 GezginiYaz();
                 Ara();
             };
@@ -247,6 +252,7 @@ internal sealed class AnaPencere : Window
             r.Checked += (_, _) =>
             {
                 _tarih = secilen;
+                _bekleyenEnter = 0;
                 Ara();
             };
             _tarihler.Children.Add(r);
@@ -260,6 +266,7 @@ internal sealed class AnaPencere : Window
             r.Checked += (_, _) =>
             {
                 _boyutSiniri = secilen;
+                _bekleyenEnter = 0;
                 Ara();
             };
             _boyutlar.Children.Add(r);
@@ -490,6 +497,7 @@ internal sealed class AnaPencere : Window
             CanliYenile();
         };
         _merkez.Degisti += () => Dispatcher.BeginInvoke(new Action(DizinDegisti));
+        SourceInitialized += (_, _) => System.Windows.Interop.HwndSource.FromHwnd(new System.Windows.Interop.WindowInteropHelper(this).Handle)?.AddHook(PencereIletisi);
         PreviewKeyDown += TusaBasildi;
         PreviewTextInput += (_, e) =>
         {
@@ -605,6 +613,7 @@ internal sealed class AnaPencere : Window
     internal void SistemDosyalari(bool goster)
     {
         _sistemSecimi = goster;
+        _bekleyenEnter = 0;
         Ara();
     }
 
@@ -680,6 +689,8 @@ internal sealed class AnaPencere : Window
 
     internal void GorunumSec(Gorunum g)
     {
+        // Sonuçları beklenen bir Enter (bkz. EnterBas) görünüm ya da seçenek değişince unutulur: başka bir listenin ilk öğesi açılmasın.
+        _bekleyenEnter = 0;
         _gorunum = g;
         ((UIElement)_turler.Tag).Visibility = g == Gorunum.YerKaplayanlar ? Visibility.Collapsed : Visibility.Visible;
         ((UIElement)_boyutTurleri.Tag).Visibility = g == Gorunum.YerKaplayanlar ? Visibility.Visible : Visibility.Collapsed;
@@ -807,6 +818,7 @@ internal sealed class AnaPencere : Window
 
     internal void SiralamaSec(Siralama s)
     {
+        _bekleyenEnter = 0;
         if (_siralama == s)
         {
             _azalan = !_azalan;
@@ -961,7 +973,7 @@ internal sealed class AnaPencere : Window
             {
                 // Önce en yeniler seçilir (sistem dosyaları, istenmediyse, atlanarak; zamanı olmayan ve gelecekte olanlar hep atlanır),
                 // sonra istenen sıraya dizilir.
-                sonuc = Siralayici.Ilkler(d, Siralayici.Sirala(d, sonuc, Siralama.Tarih, true, cts.Token), SinirliListe, sistemGoster, zamanKurali: true, out gizli);
+                sonuc = Siralayici.Ilkler(d, Siralayici.Sirala(d, sonuc, Siralama.Tarih, true, cts.Token), SinirliListe, sistemGoster, zamanKurali: true, out gizli, cts.Token);
                 if (siralama != Siralama.Tarih || !azalan)
                 {
                     sonuc = Siralayici.Sirala(d, sonuc, siralama, azalan, cts.Token);
@@ -970,7 +982,7 @@ internal sealed class AnaPencere : Window
             else if (gorunum == Gorunum.YerKaplayanlar)
             {
                 // En büyük dosyalar (sistem dosyaları, gizlenmeleri istendiyse, atlanarak).
-                sonuc = Siralayici.Ilkler(d, Siralayici.Sirala(d, sonuc, Siralama.Boyut, true, cts.Token), SinirliListe, sistemGoster, zamanKurali: false, out gizli);
+                sonuc = Siralayici.Ilkler(d, Siralayici.Sirala(d, sonuc, Siralama.Boyut, true, cts.Token), SinirliListe, sistemGoster, zamanKurali: false, out gizli, cts.Token);
                 if (siralama != Siralama.Boyut || !azalan)
                 {
                     sonuc = Siralayici.Sirala(d, sonuc, siralama, azalan, cts.Token);
@@ -1143,7 +1155,17 @@ internal sealed class AnaPencere : Window
     {
         if (_sonuclar.Count == 0)
         {
-            _kutu.Focus();
+            // Klasörlerde gezerken boş (ya da artık olmayan) klasörde odak listede kalır: Backspace üst klasöre çıkarabilsin; yazılan yine
+            // arama kutusuna gider. Öbür görünümlerde arama kutusuna döner (yazmaya devam edilir).
+            if (KlasorGezgini)
+            {
+                _liste.Focus();
+            }
+            else
+            {
+                _kutu.Focus();
+            }
+
             return;
         }
 
@@ -1566,10 +1588,17 @@ internal sealed class AnaPencere : Window
     {
         var ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
         var shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+        _altYukariIslendi = false;
         // Alt + ↑: üst klasör (Gezgin'deki gibi; arama kutusundayken de). Alt ile basılan tuş "sistem tuşu" olarak gelir.
+        // Basılı tutulunca yinelenmez (köke kadar çıkmasın).
         if (e.Key == Key.System && e.SystemKey == Key.Up && KlasorGezgini)
         {
-            UstKlasor();
+            if (!e.IsRepeat)
+            {
+                UstKlasor();
+            }
+
+            _altYukariIslendi = true;
             e.Handled = true;
             return;
         }
@@ -1577,8 +1606,21 @@ internal sealed class AnaPencere : Window
         switch (e.Key)
         {
             case Key.Back when KlasorGezgini && !_kutu.IsKeyboardFocusWithin:
-                // Liste seçiliyken Backspace: üst klasör (arama kutusunda yazıyı siler).
-                UstKlasor();
+                if (_kutu.Text.Length > 0)
+                {
+                    // Yazılı süzgeç varken, yazmak gibi: son harf silinir, odak arama kutusuna geçer (süzgeç birden kaybolmasın).
+                    var metin = _kutu.Text;
+                    var sil = metin.Length >= 2 && char.IsLowSurrogate(metin[metin.Length - 1]) && char.IsHighSurrogate(metin[metin.Length - 2]) ? 2 : 1;
+                    _kutu.Focus();
+                    _kutu.Text = metin.Substring(0, metin.Length - sil);
+                    _kutu.CaretIndex = _kutu.Text.Length;
+                }
+                else if (!e.IsRepeat)
+                {
+                    // Liste seçiliyken Backspace: üst klasör. Basılı tutulunca yinelenmez.
+                    UstKlasor();
+                }
+
                 e.Handled = true;
                 break;
             case Key.Escape:
@@ -1626,6 +1668,26 @@ internal sealed class AnaPencere : Window
                 break;
         }
     }
+
+    /// <summary>
+    /// Alt + ↑ işlendikten sonra Alt, ok tuşundan önce bırakılırsa Windows pencereyi menü kipine sokabilir (Alt'a tek başına basılmış gibi:
+    /// sonraki tuş sistem menüsüne gider). O tek menü isteği yutulur. Alt'a tek başına basmak ve Alt + Boşluk her zamanki gibi çalışır.
+    /// </summary>
+    private IntPtr PencereIletisi(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        const int SistemKomutu = 0x0112; // WM_SYSCOMMAND
+        const long TusMenusu = 0xF100; // SC_KEYMENU
+        if (msg == SistemKomutu && (wParam.ToInt64() & 0xFFF0) == TusMenusu && lParam == IntPtr.Zero && _altYukariIslendi && AltMenusuEngeli)
+        {
+            _altYukariIslendi = false;
+            handled = true;
+        }
+
+        return IntPtr.Zero;
+    }
+
+    /// <summary>Denetimler için: kapatılırsa Alt + ↑ sonrasındaki menü isteği yutulmaz (önlem olmadan ne olduğunu görmek için).</summary>
+    internal bool AltMenusuEngeli { get; set; } = true;
 
     /// <summary>
     /// Klavye odağı pencerede hiçbir denetimde değil (liste yenilenince satırıyla birlikte gitmiş ya da pencereye yeni dönülmüş) ya da

@@ -144,7 +144,7 @@ internal static class Siralayici
     /// <param name="atlanan">
     /// Atlanan sistem dosyası sayısı; liste dolduğu için sonuna kadar bakılmadıysa -1 (sayılmadı: gizli sistem dosyası olabilir).
     /// </param>
-    internal static int[] Ilkler(Dizin d, int[] sirali, int adet, bool sistemDahil, bool zamanKurali, out int atlanan)
+    internal static int[] Ilkler(Dizin d, int[] sirali, int adet, bool sistemDahil, bool zamanKurali, out int atlanan, CancellationToken iptal = default)
     {
         var l = new List<int>(Math.Max(0, Math.Min(adet, sirali.Length)));
         var yollar = new Dictionary<int, bool>();
@@ -153,6 +153,11 @@ internal static class Siralayici
         var k = 0;
         for (; k < sirali.Length && l.Count < adet; k++)
         {
+            if ((k & 8191) == 8191)
+            {
+                iptal.ThrowIfCancellationRequested();
+            }
+
             var i = sirali[k];
             if (zamanKurali && (d.Zaman[i] <= 0 || d.Zaman[i] > gelecek))
             {

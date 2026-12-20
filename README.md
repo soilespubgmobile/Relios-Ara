@@ -22,14 +22,16 @@ Windows'un diski aranır; hangi diskin arandığı ve programın sürümü pence
   - **Dosyalar:** diskteki en büyük dosyalar.
   - **Klasörler:** klasör klasör gezilir. Bulunduğun klasörün içindekiler (dosyalar ve klasörler birlikte) boyuta göre listelenir;
     altta öğe sayısı ve toplam yazar. İç içe klasörler ayrı satır olmadığı için aynı yer iki kez görünmez. Bir klasöre girmek için
-    çift tıkla ya da Enter; **Üst klasör** (Alt + ↑; liste seçiliyken Backspace) bir üste çıkar. Yazınca o klasörün altındakiler süzülür.
+    çift tıkla ya da Enter; **Üst klasör** (Alt + ↑; liste seçiliyken Backspace) bir üste çıkar. Yazınca o klasörün altındakiler süzülür
+    (süzgeç yazılıyken Backspace önce onu siler).
 - **Kopyalar:** aynı ad ve boyuttaki dosyalar, fazladan kapladıkları yere göre. Birini seçince grubun içerikleri okunup karşılaştırılır
   (bulutta olan dosyalar indirilmesin diye okunmaz).
 - **Sistem dosyaları** (Windows'un ve programların kendi dosyaları: diskin kökündeki Windows, Program Files…; AppData, gizli dosyalar,
   noktayla başlayan klasörler): alttaki "göster / gizle" düğmesi dört görünümde de aynıdır. Ara, Son değişenler ve Kopyalar'da baştan
   gizlidirler (kaç tane gizlendiği yazar); Yer kaplayanlar'da baştan gösterilirler (yer hesabı eksik kalmasın). Düğmeye basınca seçimin
-  bütün görünümlerde geçerli olur (program kapanana kadar). Klasörlerde gezerken bir sistem klasörünün içine kendin girersen içindekiler
-  gizlenmez.
+  bütün görünümlerde geçerli olur (program kapanana kadar). Klasörlerde gezerken klasörün içindekilerden yalnızca gizli işaretli olanlar
+  ayrılır (kapladıkları yer düğmede yazar; Windows, Program Files gibi klasörlerin kendisi listede kalır); bir sistem klasörünün içine
+  kendin girersen içindekiler gizlenmez.
 - Sütun başlığına tıklayınca sıralama: ad, klasör, boyut, değiştirilme.
 - Seçili öğe: **Aç** (Enter, çift tık), **Klasörünü aç** (Ctrl + Enter; Gezgin'de seçili olarak), **Yolu kopyala** (Ctrl + C),
   sağ tık menüsü, başka bir programa sürükleyip bırakma.

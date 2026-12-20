@@ -13,10 +13,10 @@ Kullanıcıyla her zaman Türkçe konuş. Kısa ve doğrudan ol. Depo herkese a�
 - Arka planda sürekli çalışan bir şey olmayacak: program kapanınca hiçbir şey çalışmaz (hizmet, görev, başlangıç kaydı yok).
 - **20 Aralık 2026: Ara yalnızca çalışan Windows'un kurulu olduğu diski arar; öbür diskleri görmez. Disk seçme ekranı yok** (aşağıdaki devir).
 - **20 Aralık 2026, 05:05: "2 - 3 - 5 YAP AMA SORUNSUZ KUSURSUZ STABİL ÇEVRIMDIŞI OLSUN"** (7 maddelik listeden: sistem dosyaları düğmesi bütün
-  görünümlerde, sürüm pencerede, Yer kaplayanlar'da klasörün içine girme; aşağıdaki 06:30 deviri). 4 (çoklu seçim), 6 (Ctrl + C dosyayı da
+  görünümlerde, sürüm pencerede, Yer kaplayanlar'da klasörün içine girme; aşağıdaki 06:15 deviri). 4 (çoklu seçim), 6 (Ctrl + C dosyayı da
   kopyalasın), 7 (Geri Dönüşüm Kutusu'na gönder) istenmedi: yapma.
 
-## DEVİR (20 Aralık 2026, 06:30): Ara 1.2.0, dal `claude/project-thread-cgbonj`; önce bunu, sonra aşağıdaki 01:40'ı oku
+## DEVİR (20 Aralık 2026, 06:15): Ara 1.2.0, dal `claude/project-thread-cgbonj`; önce bunu, sonra aşağıdaki 01:40'ı oku
 Kullanıcı 04:25: "VAR MI MANTIKSIZ BİRŞEY ARA DA ?", "FİKRİN VAR MI DAHA İYİ OLMASI İÇİN?". Kod değiştirilmeden 7 maddelik liste verildi:
 1 Yer kaplayanlar > Klasörler'de iç içe klasörler ayrı satır, aynı yer üst üste görünüyor; 2 sistem dosyaları üç görünümde üç ayrı kural;
 3 sürüm pencerede yazmıyor; 4 çoklu seçim; 5 Yer kaplayanlar'da klasörün içine girme (1'i de çözer); 6 Ctrl + C dosyayı da kopyalasın;
@@ -45,16 +45,33 @@ onay yanıtsız kaldı, 1.2.0 için yeniden sorulacak.**
    yeri ise (`Siralayici.SistemYeri`: Windows, AppData, noktalı klasör…; kullanıcı kendisi girdi) içindekiler ayrılmaz. Arama kutusundan
    Enter, seçim yokken: ilk satır klasörse içine girer, dosyaysa yalnızca seçer (art arda Enter bir dosyayı kendiliğinden açmasın).
    İlk taramada eskisi gibi "Klasör boyutları disk tarandıktan sonra gösterilir."
-4. **Bu sırada bulunan hata:** basılı tutulan Enter yineleniyordu (seçili dosya art arda açılırdı; bütün görünümlerde). Şimdi yinelenen
-   Enter işlenmez (`e.IsRepeat`).
+4. **Bu sırada bulunan hatalar (eski koddan):** basılı tutulan Enter yineleniyordu (seçili dosya art arda açılırdı; bütün görünümlerde):
+   şimdi yinelenen Enter işlenmez (`e.IsRepeat`). Sonuçları beklenen Enter (`_bekleyenEnter`) görünüm / seçenek değişince unutulmuyordu
+   (çok dar bir aralıkta başka listenin ilk öğesini açabilirdi): şimdi `GorunumSec`, `SiralamaSec`, `SistemDosyalari` ve seçenek düğmeleri
+   sıfırlar. `Dizin.Bul` yalnızca harfi farklı iki kardeşten (büyük / küçük harfe duyarlı klasör) hep ilkini buluyordu: şimdi birebir
+   aynı adlı olan öncelikli (`AdBirebir`).
+4b. **İkinci okumada (bağımsız inceleme) bulunup düzeltilenler:** boş / artık olmayan klasöre girilince odak arama kutusuna gidiyor,
+   Backspace üst klasöre çıkarmıyordu → klasörlerde gezerken boş listede odak listede kalır (`OdagiListeyeVer`). Liste odaktayken Backspace
+   yazılı süzgeci birden silip yukarı çıkıyordu → süzgeç yazılıysa yazmak gibi son harfi siler (odak kutuya geçer), boşsa üst klasör.
+   Basılı tutulan Backspace / Alt + ↑ köke kadar çıkıyordu → yinelenmez. `Siralayici.Ilkler` iptal edilebilir oldu.
+   **Alt + ↑ ve Windows'un menü kipi:** işlenen Alt + ↑'dan sonra Alt, ok tuşundan önce bırakılırsa Windows pencereyi menü kipine
+   sokabilir (sonraki tuş sistem menüsüne gider). Önlem: `PencereIletisi` (WM_SYSCOMMAND / SC_KEYMENU, lParam 0) o tek isteği yutar
+   (`_altYukariIslendi`; her tuş basışında sıfırlanır). Alt'a tek başına basmak ve Alt + Boşluk etkilenmez. Pencere denetimindeki gerçek
+   klavye yoklaması (`GercekAltYukari`, keybd_event) önlemsiz hâlde menü kipine girilip girilmediğini bilgi olarak yazar.
 5. **Denetimler:** birimde `GezmeVeSistemDenetimi` (klasörün içi, toplamlar, süzgeç, `Altinda`, sistem yeri, ayırma ve sayma, `Ilkler`,
    silinen klasör). Pencerede: sürüm yazısı (metin, yeri, exe'nin sürüm bilgisi); Son değişenler ve Yer kaplayanlar'da düğme, seçimin
    bütün görünümlerde geçerli olduğu; diskin kökü (yalnızca doğrudan içindekiler, "Üst klasör" sönük), deneme klasörünün içi (7 satır,
    sıra, "7 öğe · toplam …"), "İçine gir" / "Aç" yazısı, Enter ve çift tıkla girme, dosyada açma, üst klasör (çıkılan seçili), klasörün
    içinde süzme, gizli dosya (sayı + kapladığı yer), sistem klasörünün içi, içindeyken silinen klasör; klavyeyle (benzetilen tuşlar): Enter,
    Backspace, Alt + ↑ (olay WPF'in iç işleviyle "Alt ile basıldı" diye işaretlenir; işaretlenemezse "atlandı" yazar). Ekran görüntüleri
-   `07-yer-kaplayanlar-klasorler` (kök), yeni `12-klasorun-ici`.
-- Yerelde: tip denetimi geçti (gerçek 4.8 tanımlarıyla); Linux'ta 264 / 264. **GitHub sonucu GÖRÜLMEDİ.**
+   `07-yer-kaplayanlar-klasorler` (kök), yeni `12-klasorun-ici`. İkinci commit'te: süzgeç yazılıyken Backspace, boş klasör; **gerçek klavye
+   olayları** (Windows'un giriş kuyruğuna `keybd_event`; önce gerçek ↓'nin pencereye ulaştığı sınanır, ulaşmıyorsa "atlandı"): Backspace,
+   Alt + ↑ iki bırakma sırasıyla, ardından menü kipi (`GetGUIThreadInfo`) ve sonraki tuşun listeye ulaştığı. Pencere denetimleri artık
+   aramanın SON hâlini bekler (`Bitsin`: araya giren canlı yenileme beklenen aramanın yerini alabiliyordu).
+- **e8013b8'in CI'ı (50570830878, workflow_dispatch): iki Windows'ta yeşil** (12 dk): yeni denetimlerin hepsi geçti (sürüm "sürüm 1.2.0",
+  sağ alt köşesi 1027, 753 / pencere 1044 × 780; diskin kökü 41 öğe · toplam 158 GB; deneme klasörü 7 öğe; çift tık, Enter, Backspace,
+  Alt + ↑ (işaretleme çalıştı), silinen klasör). Ekran görüntüleri `07` ve `12`'ye bakıldı: yol satırı, sönük "Üst klasör", sürüm düzgün.
+- Yerelde (ikinci commit): tip denetimi geçti; Linux'ta 266 / 266. **İkinci commit'in GitHub sonucu GÖRÜLMEDİ.**
 - Kullanıcının bilgisayarında DENENMEDİ; tuş ve fare olayları denetimde benzetilir.
 
 ## DEVİR (20 Aralık 2026, 01:40): Ara 1.1.0, dal `claude/project-thread-cgbonj`; önce bunu, sonra aşağıdaki 03:10'u oku
@@ -119,7 +136,7 @@ taşır: dal `surum-1.0.2`'nin (8c0a720, CI 50185332374 yeşil) üstünde). Bu o
   kaybolmuyordu); düzeltmeyle 2 → 3. Tuş ve fare olayları denetimde benzetilir (gerçek klavye değil).
   Exe 335.872 bayt, SHA-256 `b67515c319e7b432fea5c46e17c50c3d3dc35e8999644b704d018d982f38744c` (günlükten çıkarıldı, SHA uyuyor); kullanıcıya
   denemesi için `Relios-Ara-1.1.0.exe` adıyla verildi. Bu commit yalnızca not.
-- **Bekleyen: kullanıcının onayı** (main'e alma + 1.1.0 yayını soruldu; yanıt gelmeden 1.2.0 istendi: yukarıdaki 06:30). Onay gelirse: main bu dalın ucuna ileri sarılır (1.0.2'yi de taşır),
+- **Bekleyen: kullanıcının onayı** (main'e alma + 1.1.0 yayını soruldu; yanıt gelmeden 1.2.0 istendi: yukarıdaki 06:15). Onay gelirse: main bu dalın ucuna ileri sarılır (1.0.2'yi de taşır),
   yayın etiketi `v1.1.0`, hedef `main`, başlık "Relios Ara 1.1.0"; yayını önceki sürümlerde kullanıcı kendisi açtı (oturum açamıyordu).
 - Bilinen, tasarım: başka diskteki dosyalar hiç bulunmaz (kullanıcının isteği; kullanıcıya söylendi). Kullanıcının bilgisayarında DENENMEDİ.
 

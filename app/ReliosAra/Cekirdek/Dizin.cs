@@ -615,10 +615,22 @@ internal sealed class Dizin
 
         foreach (var parca in yol.Substring(kokUzun).Split(new[] { '\\' }, StringSplitOptions.RemoveEmptyEntries))
         {
+            // Harf farkı gözetilmeden ilk uyan öğe; birebir aynı adlısı varsa o. Büyük / küçük harfe duyarlı klasörde "Build" ile "build"
+            // yan yana durabilir: yol hangisini söylüyorsa o bulunur (eskiden hep ilki bulunuyordu).
             var bulundu = -1;
             foreach (var x in CocuklariAl(k))
             {
-                if (AdEsit(x, parca) && !Silindi(x))
+                if (!AdEsit(x, parca) || Silindi(x))
+                {
+                    continue;
+                }
+
+                if (bulundu < 0)
+                {
+                    bulundu = x;
+                }
+
+                if (AdBirebir(x, parca))
                 {
                     bulundu = x;
                     break;
@@ -634,6 +646,27 @@ internal sealed class Dizin
         }
 
         return k;
+    }
+
+    /// <summary>Öğenin adı verilen adla harfi harfine aynı mı.</summary>
+    private bool AdBirebir(int i, string ad)
+    {
+        if (AdUzun[i] != ad.Length)
+        {
+            return false;
+        }
+
+        var h = Havuz;
+        var bas = AdBas[i];
+        for (var j = 0; j < ad.Length; j++)
+        {
+            if (h[bas + j] != ad[j])
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>Öğenin adı verilen adla aynı mı (Windows gibi büyük / küçük harf gözetmeden).</summary>

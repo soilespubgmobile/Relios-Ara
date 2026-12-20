@@ -682,6 +682,18 @@ internal static class BirimDenetimleri
         r.Esit(Adlar(Siralayici.Ilkler(d, yeni, 100, sistemDahil: false, zamanKurali: true, out var s6)) + " " + s6,
             "büyük.iso|Kırp.exe|KIRP.txt|Fatura Ocak.PDF|tatil-2024.mp4 4", "son değişenler: sistem dosyaları gizliyken, atlanan 4");
 
+        // Yalnızca harfi farklı iki klasör (büyük / küçük harfe duyarlı klasörde olur): yol hangisini söylüyorsa o bulunur; içine girilen
+        // klasör yoluyla tutulduğu için öbürünün içindekiler gösterilmez. Harfi tutmayan yol ilk uyanı bulur (eskisi gibi).
+        var bd = new Dizin(16);
+        var bk = bd.Ekle(bd.Ekle(-1, "C:", true, 0, 0, 0x10), "Kaynak", true, 0, 0, 0x10);
+        var buyukHarfli = bd.Ekle(bk, "Build", true, 0, 0, 0x10);
+        var kucukHarfli = bd.Ekle(bk, "build", true, 0, 0, 0x10);
+        var kucuktekiDosya = bd.Ekle(kucukHarfli, "b.txt", false, 5, 1, 0x20);
+        r.Dogru(bd.Bul("C:\\Kaynak\\Build") == buyukHarfli && bd.Bul("C:\\Kaynak\\build") == kucukHarfli && bd.Bul("C:\\Kaynak\\build\\b.txt") == kucuktekiDosya &&
+                bd.Bul("c:\\kaynak\\build\\B.TXT") == kucuktekiDosya,
+            "bul: yalnızca harfi farklı iki klasörden yolun söylediği bulunur");
+        r.Dogru(bd.Bul("C:\\KAYNAK\\BUILD") == buyukHarfli && bd.Bul("c:\\kaynak") == bk && bd.Bul("C:\\Kaynak\\Buıld") < 0, "bul: harfi tutmayan yol ilk uyanı bulur");
+
         // Silinen klasör: içindekiler boş (pencere "bu klasör artık yok" yazar), üst klasörün içinde de görünmez.
         var indirilenler = a.No["C:\\Users\\relio\\Downloads"];
         d.Sil(indirilenler);
