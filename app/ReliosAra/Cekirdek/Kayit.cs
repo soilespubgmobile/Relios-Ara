@@ -90,6 +90,44 @@ internal static class Kayit
     }
 
     /// <summary>
+    /// Yarıda kalmış kayıtlardan artan geçici dosyaları ("dizin.bin.xxxxxxxx.yeni") siler. Kayıt sürerken program zorla kapatılırsa
+    /// (bilgisayar kapatılırken, görev yöneticisinden) geçici dosya kalır ve onu silen olmazdı: her biri onlarca MB, birikirdi. O an
+    /// kaydeden başka bir kopyanın dosyası kilitlidir, silinemez (dokunulmaz). Silinen dosya sayısını döndürür.
+    /// </summary>
+    public static int ArtiklariSil(string? yol = null)
+    {
+        yol ??= Yol;
+        var silinen = 0;
+        try
+        {
+            var klasor = Path.GetDirectoryName(yol);
+            if (string.IsNullOrEmpty(klasor) || !Directory.Exists(klasor))
+            {
+                return 0;
+            }
+
+            foreach (var f in Directory.GetFiles(klasor, Path.GetFileName(yol) + ".*.yeni"))
+            {
+                try
+                {
+                    File.Delete(f);
+                    silinen++;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // başka bir kopya o an yazıyor ya da silinemiyor: kalır
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            // klasör okunamadı: temizlik yapılmaz
+        }
+
+        return silinen;
+    }
+
+    /// <summary>
     /// Dizinin kayıt anındaki hâli (yazanlarla aynı kilitte alınır). Değişebilen değerler (boyut, zaman, bayrak, kökler) kopyalanır;
     /// değişmeyenler paylaşılır: bir öğenin üstü ve adı eklendikten sonra hiç değişmez, diziler büyürken de eskisi o öğeler için doğru kalır.
     /// </summary>

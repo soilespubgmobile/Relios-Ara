@@ -66,6 +66,9 @@ internal sealed class SonucListesi : IList, INotifyCollectionChanged
 
     public Dizin? Dizin => _d;
 
+    /// <summary>Şimdiye kadar oluşturulan satır sayısı (denetimler için: liste yenilenirken bütün satırlar oluşturulmamalı).</summary>
+    internal long OlusturulanSatir { get; private set; }
+
     public int[] Sonuclar => _sonuc;
 
     public void Ayarla(Dizin? d, int[] sonuc)
@@ -92,6 +95,7 @@ internal sealed class SonucListesi : IList, INotifyCollectionChanged
             return s;
         }
 
+        OlusturulanSatir++;
         var d = _d!;
         var i = _sonuc[sira];
         var klasor = d.Klasor(i);

@@ -40,6 +40,8 @@ internal static partial class Denetimler
             switch (kip)
             {
                 case "birim":
+                    // Bozuk kayıt dosyaları bilerek okutulur.
+                    rapor.BeklenenHatalar.Add("Dizin kaydı okunamadı");
                     Birim(rapor);
                     break;
                 case "dizin":
@@ -64,11 +66,18 @@ internal static partial class Denetimler
         {
             if (File.Exists(Gunluk.Yol))
             {
+                var satirlar = File.ReadAllLines(Gunluk.Yol!);
                 rapor.Yaz("---- günlük ----");
-                foreach (var s in File.ReadAllLines(Gunluk.Yol!).Take(400))
+                foreach (var s in satirlar.Take(400))
                 {
                     rapor.Yaz("GÜNLÜK | " + s);
                 }
+
+                // Program hataları yakalayıp günlüğe yazar ve sürer: denetimler geçse de günlükte beklenmeyen bir hata varsa bu bir hatadır
+                // (denetimin bilerek ürettikleri dışında).
+                var beklenmeyen = satirlar.Where(s => s.IndexOf(" HATA ", StringComparison.Ordinal) >= 0 && !rapor.BeklenenHatalar.Any(b => s.IndexOf(b, StringComparison.Ordinal) >= 0)).ToList();
+                rapor.Dogru(beklenmeyen.Count == 0, "günlükte beklenmeyen hata yok" +
+                                                    (beklenmeyen.Count == 0 ? "" : " (" + beklenmeyen.Count.ToString(CultureInfo.InvariantCulture) + " satır; ilki: " + beklenmeyen[0] + ")"));
             }
         }
         catch (IOException)

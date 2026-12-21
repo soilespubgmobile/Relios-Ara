@@ -25,6 +25,25 @@ internal sealed class Rapor
         }
     }
 
+    /// <summary>
+    /// Bir denetim bu makinede yapılamadı (ör. pencere klavye odağını alamıyor). GitHub'da (RELIOS_ARA_ATLAMA_HATA=1) hata sayılır: orada
+    /// her denetim yapılabilmelidir, "yeşil" atlanan denetimleri gizlemesin. Başka yerde yalnızca yazılır.
+    /// </summary>
+    public void Atlandi(string s)
+    {
+        if (Environment.GetEnvironmentVariable("RELIOS_ARA_ATLAMA_HATA") == "1")
+        {
+            Hata("ATLANDI (bu makinede atlanmamalıydı): " + s);
+        }
+        else
+        {
+            Yaz("ATLANDI | " + s);
+        }
+    }
+
+    /// <summary>Denetimin bilerek ürettiği günlük hataları (içinde geçen metin): gün sonunda günlükteki öbür hatalar denetim hatasıdır.</summary>
+    public List<string> BeklenenHatalar { get; } = new();
+
     public void Hata(string s)
     {
         lock (_kilit)

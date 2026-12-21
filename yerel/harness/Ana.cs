@@ -21,6 +21,7 @@ internal static class Ana
         try
         {
             BirimDenetimleri.EskiKayit(r);
+            BirimDenetimleri.YarimTaramaHatasi(r);
         }
         finally
         {

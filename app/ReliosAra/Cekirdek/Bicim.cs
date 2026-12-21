@@ -67,4 +67,35 @@ internal static class Bicim
     }
 
     public static string Sayi(long n) => n.ToString("N0", Tr);
+
+    /// <summary>
+    /// Yol dar yere sığmıyorsa baştan kısaltılır: "…\üst\bulunulan klasör". En önemli kısım (bulunulan klasörün adı) görünür kalır; sondan
+    /// kesilseydi derin klasörlerde tam o kısım kaybolurdu. Klasör klasör atılır, sığan ilk kuyruk verilir; hiçbiri sığmazsa yalnızca son
+    /// klasörün adı (o da sığmazsa yazı kendi sonundan "…" ile kesilir). <paramref name="olc"/>: metnin genişliği.
+    /// </summary>
+    public static string YolKisalt(string yol, double genislik, Func<string, double> olc)
+    {
+        if (yol.Length == 0 || genislik <= 0 || olc(yol) <= genislik)
+        {
+            return yol;
+        }
+
+        var aday = yol;
+        var bas = 0;
+        while (true)
+        {
+            var k = yol.IndexOf('\\', bas);
+            if (k < 0 || k >= yol.Length - 1)
+            {
+                return aday;
+            }
+
+            bas = k + 1;
+            aday = "…\\" + yol.Substring(bas);
+            if (olc(aday) <= genislik)
+            {
+                return aday;
+            }
+        }
+    }
 }

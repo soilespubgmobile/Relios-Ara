@@ -53,6 +53,12 @@ internal sealed class Merkez : IDisposable
     /// <summary>Kayıtlı dizin okunuyor (açılışın ilk saniyeleri).</summary>
     public bool Yukleniyor { get; private set; }
 
+    /// <summary>
+    /// <see cref="Baslat"/> çağrıldı. Pencere ilk kez çizilirken henüz çağrılmamıştır: o an "ilk tarama" değil, "dizin açılıyor"dur
+    /// (eskiden her açılışta, kayıt okunana kadar "disk ilk kez taranıyor" yazıyordu).
+    /// </summary>
+    public bool Basladi { get; private set; }
+
     /// <summary>Tarama sürüyor mu (ilk açılışta ya da Yenile'de).</summary>
     public bool Taraniyor { get; private set; }
 
@@ -91,11 +97,24 @@ internal sealed class Merkez : IDisposable
         _kaydet = kaydet;
         _gunluk = Gunluk.Yol;
         Yukleniyor = kayittanYukle;
+        Basladi = true;
         Izle();
         _isleyici = new Thread(Isle) { IsBackground = true, Name = "Relios Ara güncelleme", Priority = ThreadPriority.BelowNormal };
         _isleyici.Start();
+        // Pencere durumu yeniden yazsın ("dizin açılıyor" / "ilk tarama").
+        Degisti?.Invoke();
         return Task.Run(async () =>
         {
+            if (kaydet)
+            {
+                // Önceki açılışlarda yarıda kalmış kayıtların geçici dosyaları (kayıt sürerken program zorla kapatıldıysa kalır).
+                var artik = Kayit.ArtiklariSil(KayitYolu);
+                if (artik > 0)
+                {
+                    Gunluk.Yaz("Yarıda kalmış kayıttan artan " + artik.ToString(CultureInfo.InvariantCulture) + " geçici dosya silindi.");
+                }
+            }
+
             if (kayittanYukle)
             {
                 try
@@ -182,6 +201,7 @@ internal sealed class Merkez : IDisposable
         Degisti?.Invoke();
         var saat = System.Diagnostics.Stopwatch.StartNew();
         var surduruluyor = false;
+        var yarimKalan = 0;
         try
         {
             Dizin yeni;
@@ -259,6 +279,7 @@ internal sealed class Merkez : IDisposable
                 {
                     // Bir diskin beklenmedik hatası öbür disklerin taranmasını durdurmaz.
                     Gunluk.Hata("Disk taranamadı: " + disk, ex);
+                    Interlocked.Increment(ref yarimKalan);
                 }
                 finally
                 {
@@ -272,6 +293,15 @@ internal sealed class Merkez : IDisposable
             }
 
             await gorev.ConfigureAwait(false);
+            if (ilk is null && Volatile.Read(ref yarimKalan) > 0)
+            {
+                // Denetim taraması (elde tam bir dizin varken) beklenmedik bir hatayla yarıda kaldı: yarım dizin eskisinin yerine konmaz,
+                // kaydın üstüne de yazılmaz (eskiden konuyor, taranamayan kısımdaki dosyalar aramadan sessizce kayboluyordu). Eski dizinle
+                // sürülür; tarama sırasında gelen değişiklikler ona uygulanır.
+                TaramaYarimKaldi();
+                return;
+            }
+
             yeni.ToplamlariHesapla();
             yeni.Sikistir();
             yeni.OlusturmaUtc = DateTime.UtcNow;
@@ -321,14 +351,30 @@ internal sealed class Merkez : IDisposable
         {
             // Bellek yetmezse ya da beklenmedik bir hata olursa eski dizinle sürülür (program kapanmaz, tarama "sürüyor"da takılı kalmaz).
             Gunluk.Hata("Tarama", ex);
-            lock (_kilit)
+            TaramaYarimKaldi();
+        }
+    }
+
+    /// <summary>
+    /// Tarama bitirilemedi: eski dizinle sürülür. Tarama sırasında gelen değişiklik bildirimleri (tarama bitince yeni dizine uygulanmak
+    /// üzere bekletiliyorlardı) eski dizine uygulanır: eskiden unutuluyor, o değişiklikler sonraki taramaya kadar görünmüyordu.
+    /// </summary>
+    private void TaramaYarimKaldi()
+    {
+        lock (_kilit)
+        {
+            foreach (var y in _taramadaBekleyen)
             {
-                Taraniyor = false;
-                _sonTaramaSaati.Restart();
+                _bekleyen.Add(y);
             }
 
-            Degisti?.Invoke();
+            _taramadaBekleyen.Clear();
+            Taraniyor = false;
+            _sonTaramaSaati.Restart();
         }
+
+        _uyandir.Set();
+        Degisti?.Invoke();
     }
 
     /// <summary>Dizin kaydedildiğinden beri değiştiyse kaydeder. Kapanışta ilk tarama bitmemişse kaldığı yeri kaydeder.</summary>
@@ -429,7 +475,24 @@ internal sealed class Merkez : IDisposable
                 w.Changed += (_, e) => Bildir(e.FullPath);
                 w.Renamed += (_, e) =>
                 {
-                    Bildir(e.OldFullPath);
+                    // Eski yol istenirken .NET Framework, adında Windows'un yasakladığı bir karakter varsa hata verir; bildirim arka plandaki bir
+                    // iş parçacığında geldiği için o hata bütün programı kapatırdı.
+                    string? eskiYol = null;
+                    try
+                    {
+                        eskiYol = e.OldFullPath;
+                    }
+                    catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+                    {
+                        Gunluk.Hata("Değişiklik bildirimi (eski ad okunamadı)", ex);
+                        Volatile.Write(ref _yenidenTaranacak, true);
+                    }
+
+                    if (eskiYol is not null)
+                    {
+                        Bildir(eskiYol);
+                    }
+
                     Bildir(e.FullPath);
                 };
                 var d = disk;
@@ -564,6 +627,7 @@ internal sealed class Merkez : IDisposable
 
         var d = Dizin;
         var degisti = false;
+        var sirada = new HashSet<string>(klasorler, StringComparer.OrdinalIgnoreCase);
         foreach (var k in klasorler)
         {
             // Program kapanıyorsa kalan klasörler işlenmez (kapanış beklemesin; sonraki açılışta disk zaten denetlenir).
@@ -574,7 +638,7 @@ internal sealed class Merkez : IDisposable
 
             try
             {
-                degisti |= KlasoruYenile(d, k, liste);
+                degisti |= KlasoruYenile(d, k, liste, sirada);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
             {
@@ -588,8 +652,11 @@ internal sealed class Merkez : IDisposable
         }
     }
 
-    /// <summary>Klasörün doğrudan içindekileri Windows'taki hâliyle karşılaştırıp dizini günceller. Değiştiyse true.</summary>
-    internal static bool KlasoruYenile(Dizin d, string yol, List<Oge> liste)
+    /// <summary>
+    /// Klasörün doğrudan içindekileri Windows'taki hâliyle karşılaştırıp dizini günceller. Değiştiyse true.
+    /// <paramref name="sirada"/>: bu turda ayrıca yenilenecek klasörler (onlar burada ikinci kez yenilenmez).
+    /// </summary>
+    internal static bool KlasoruYenile(Dizin d, string yol, List<Oge> liste, ICollection<string>? sirada = null)
     {
         var i = d.Bul(yol);
         if (i < 0)
@@ -597,12 +664,12 @@ internal sealed class Merkez : IDisposable
             // Bildirim kısa (8.3) adla gelmiş olabilir ("KULLAN~1"): klasör uzun adıyla yenilenir (yoksa yanlış klasör yenilenirdi).
             if (Tarayici.UzunAd(yol) is { } uzun && !string.Equals(uzun, yol, StringComparison.OrdinalIgnoreCase))
             {
-                return KlasoruYenile(d, uzun, liste);
+                return KlasoruYenile(d, uzun, liste, sirada);
             }
 
             // Dizinde olmayan (yeni) klasör: en yakın bilinen üst klasör yenilenir (yeni klasör orada eklenir).
             var ust = Tarayici.Ust(yol.TrimEnd('\\'));
-            return !string.IsNullOrEmpty(ust) && ust!.Length < yol.Length && KlasoruYenile(d, ust, liste);
+            return !string.IsNullOrEmpty(ust) && ust!.Length < yol.Length && KlasoruYenile(d, ust, liste, sirada);
         }
 
         if (!d.Klasor(i) || (d.Bayrak[i] & Dizin.BayrakBaglanti) != 0)
@@ -634,6 +701,7 @@ internal sealed class Merkez : IDisposable
         }
 
         var degisti = false;
+        List<string>? icineBakilacak = null;
         foreach (var o in liste)
         {
             if (kok && o.Klasor && Tarayici.Atlanir(o.Ad))
@@ -641,11 +709,23 @@ internal sealed class Merkez : IDisposable
                 continue;
             }
 
-            if (eski.TryGetValue(o.Ad, out var c) && d.Klasor(c) == o.Klasor && d.Ad(c) == o.Ad)
+            // Aynı adlı öğe, aynı türdeyse ve bağlantı olup olmadığı da aynıysa aynı öğedir. Bağlantıya (junction) dönüşen klasör ya da
+            // gerçek klasöre dönüşen bağlantı aynı öğe sayılmaz (eskisi silinir, yenisi eklenir): yoksa dizindeki "bağlantı" işareti eski
+            // kalır, bağlantının içi gerçek klasör gibi listelenip başka bir yerin (başka bir diskin de) dosyaları dizine girerdi.
+            if (eski.TryGetValue(o.Ad, out var c) && d.Klasor(c) == o.Klasor && d.Ad(c) == o.Ad && ((d.Bayrak[c] & Dizin.BayrakBaglanti) != 0) == o.Baglanti)
             {
                 eski.Remove(o.Ad);
                 if (d.Zaman[c] != o.Zaman || (!o.Klasor && d.Boyut[c] != o.Boyut))
                 {
+                    // Klasörün değişme zamanı farklıysa içindekiler değişmiştir. Çoğunlukla içindeki değişikliğin kendi bildirimi de gelir
+                    // (klasör sırada); gelmediyse klasörün yerine aynı adla başka bir klasör konmuş olabilir (adı değiştirilip yenisi
+                    // oluşturuldu, iki klasörün adı değiş tokuş edildi: bildirim yalnızca üst klasör için gelir). İçine de bakılır: yoksa eski
+                    // klasörün içindekiler dizinde kalır (aramada iki yerde görünür, klasör boyutu yanlış olur).
+                    if (o.Klasor && !o.Baglanti && d.Zaman[c] != o.Zaman)
+                    {
+                        (icineBakilacak ??= new List<string>()).Add(yol.TrimEnd('\\') + "\\" + o.Ad);
+                    }
+
                     d.Guncelle(c, o.Boyut, o.Zaman);
                     degisti = true;
                 }
@@ -682,6 +762,18 @@ internal sealed class Merkez : IDisposable
             // Windows'ta artık olmayanlar bir kerede silinir (çok dosya birden silinince de hızlı).
             d.Sil(i, eski.Values);
             degisti = true;
+        }
+
+        if (icineBakilacak is not null)
+        {
+            // Liste artık kullanılmıyor (döngü bitti): alt klasörler aynı listeyle yenilenir.
+            foreach (var alt in icineBakilacak)
+            {
+                if (sirada is null || !sirada.Contains(alt))
+                {
+                    degisti |= KlasoruYenile(d, alt, liste, sirada);
+                }
+            }
         }
 
         return degisti;

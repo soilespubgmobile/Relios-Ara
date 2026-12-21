@@ -35,6 +35,7 @@ internal static class DizinDenetimleri
 
         YarimTarama(r);
         BirimDenetimleri.EskiKayit(r, UzunAd(Path.GetTempPath()));
+        BirimDenetimleri.YarimTaramaHatasi(r, UzunAd(Path.GetTempPath()));
         TamDisk(r);
     }
 
@@ -274,6 +275,29 @@ internal static class DizinDenetimleri
         r.Esit(videolar >= 0 ? d.Toplam[videolar] : -1, 3L * 1024 * 1024 * 1024 + 12345, "tarama: klasör toplamı");
         var derin = d.Ara(new Sorgu("derindeki"), CancellationToken.None);
         r.Dogru(derin.Length == 1 && d.Yol(derin[0]).Length > 300 && File.Exists(UzunYol(d.Yol(derin[0]))), "tarama: uzun yoldaki dosya bulunuyor, yolu doğru");
+        if (derin.Length == 1)
+        {
+            // Yolu Windows'un sınırından (260) uzun öğe: "var mı" sorusu doğru yanıtlanır (eskiden böyle dosya açılmak istenince "artık yok"
+            // deniyordu); açılamazsa nedeni söylenir. Küçük bir betik açılır (hiçbir şey yapmaz); Gezgin açılmaz.
+            var uzunDosya = d.Yol(derin[0]);
+            var uzunKlasor = Path.GetDirectoryName(UzunYol(uzunDosya))!.Substring(4);
+            r.Dogru(Arayuz.Kabuk.Var(uzunDosya) && Arayuz.Kabuk.Var(uzunKlasor) && !Arayuz.Kabuk.Var(uzunDosya + ".yok") && !File.Exists(uzunDosya),
+                "uzun yol: öğe var sayılıyor (öneksiz bakınca Windows yok sayıyor), olmayan yok");
+            var uzunBetik = Path.Combine(uzunKlasor, "bos.cmd");
+            File.WriteAllText(UzunYol(uzunBetik), "@exit /b 0\r\n", Encoding.ASCII);
+            r.BeklenenHatalar.Add("HATA Açma: ");
+            var sonuc = Arayuz.Kabuk.Ac(uzunBetik);
+            r.Dogru(sonuc is null || sonuc == Arayuz.Kabuk.UzunYol(uzunBetik),
+                "uzun yol: açma ya çalışıyor ya da yolun çok uzun olduğunu söylüyor, \"artık yok\" demiyor (" + (sonuc ?? "açıldı") + ")");
+            r.Esit(Arayuz.Kabuk.Ac(uzunBetik + ".yok"), Arayuz.Kabuk.Yok, "uzun yol: olmayan öğe için \"artık yok\"");
+            try
+            {
+                File.Delete(UzunYol(uzunBetik));
+            }
+            catch (IOException)
+            {
+            }
+        }
         r.Esit(d.Ara(new Sorgu("ĞÜŞİÖÇ"), CancellationToken.None).Length, 1, "tarama: Türkçe adlı klasör aranıyor");
         r.Esit(d.Ara(new Sorgu("dosya .dat"), CancellationToken.None).Length, 3000, "tarama: çok dosya");
         r.Esit(d.Ara(new Sorgu("bos klasor"), CancellationToken.None).Length, 1, "tarama: boş klasör (Türkçe harfsiz yazınca da)");
@@ -300,7 +324,7 @@ internal static class DizinDenetimleri
         }
         else
         {
-            r.Yaz("Bu diskte kısa (8.3) adlar yok: kısa ad denetimi atlandı");
+            r.Atlandi("Bu diskte kısa (8.3) adlar yok: kısa ad denetimi yapılamadı");
         }
     }
 
@@ -395,6 +419,50 @@ internal static class DizinDenetimleri
         Directory.Delete(cok, true);
         r.Dogru(Bekle(() => !m.Taraniyor && m.Dizin.Ara(new Sorgu("seri .log"), CancellationToken.None).Length == 0, 60000), "canlı: 4000 dosyalık klasör silindi");
 
+        // Klasörün yerine aynı adla bağlantı (junction) konur (bir klasörü başka bir diske taşıyıp yerine bağlantı bırakan araçlar böyle
+        // yapar): dizindeki öğe bağlantı olmalı, gösterdiği yerin dosyaları bağlantının altında dizine girmemeli (eskiden öğe gerçek klasör
+        // sayılmaya devam ediyor, içi listelenince gösterdiği yerin dosyaları da dizine giriyordu). Sonra bağlantının yerine gerçek klasör.
+        var cmd = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "cmd.exe");
+        void Komut(string satir)
+        {
+            using var p = Process.Start(new ProcessStartInfo(cmd, "/c " + satir) { UseShellExecute = false, CreateNoWindow = true });
+            p!.WaitForExit(20000);
+        }
+
+        bool Baglanti(string yol) => Bul(yol) is var b && b >= 0 && (m.Dizin.Bayrak[b] & Dizin.BayrakBaglanti) != 0;
+        var hedef = Yol("bağlantı hedefi");
+        Directory.CreateDirectory(hedef);
+        File.WriteAllText(Path.Combine(hedef, "hedefteki dosya.txt"), "h");
+        var donusen = Yol("dönüşen klasör");
+        Directory.CreateDirectory(Path.Combine(donusen, "alt"));
+        File.WriteAllText(Path.Combine(donusen, "ilk içerik.txt"), "i");
+        File.WriteAllText(Path.Combine(donusen, "alt", "derindeki ilk içerik.txt"), "d");
+        r.Dogru(Bekle(() => Bul(Path.Combine(donusen, "alt", "derindeki ilk içerik.txt")) >= 0 && Bul(Path.Combine(hedef, "hedefteki dosya.txt")) >= 0 && !Baglanti(donusen), 10000),
+            "canlı: bağlantıya dönüşecek klasör ve hedefi dizinde");
+        Komut("rd /s /q \"" + donusen + "\" & mklink /J \"" + donusen + "\" \"" + hedef + "\"");
+        var donustu = Bekle(() => Baglanti(donusen) && Bul(Path.Combine(donusen, "ilk içerik.txt")) < 0, 15000);
+        Thread.Sleep(1500);
+        r.Dogru(donustu && Baglanti(donusen) && Bul(Path.Combine(donusen, "hedefteki dosya.txt")) < 0 && Bul(Path.Combine(donusen, "alt")) < 0 &&
+                m.Dizin.Ara(new Sorgu("\"hedefteki dosya\""), CancellationToken.None).Length == 1 && m.Dizin.Ara(new Sorgu("\"ilk içerik\""), CancellationToken.None).Length == 0,
+            "canlı: klasörün yerine bağlantı kondu: dizinde bağlantı olarak işaretli, gösterdiği yerin dosyası bağlantının altında yok (yalnızca kendi yerinde)");
+        Komut("rd \"" + donusen + "\" & md \"" + donusen + "\" & echo x> \"" + Path.Combine(donusen, "gerçek içerik.txt") + "\"");
+        r.Dogru(Bekle(() => !Baglanti(donusen) && Bul(Path.Combine(donusen, "gerçek içerik.txt")) >= 0 && Bul(Path.Combine(hedef, "hedefteki dosya.txt")) >= 0, 15000),
+            "canlı: bağlantının yerine gerçek klasör kondu: içindeki dosya dizinde, hedefin dosyası yerinde");
+
+        // Klasörün adı değiştirilip yerine aynı adla yenisi konur (güncelleme araçları, günlük döndürme): eski içindekiler yeni adlı
+        // klasörde olmalı, aynı adlı yeni klasörün altında kalmamalı (eskiden kalıyor, aramada iki yerde görünüyordu).
+        var eskiYer = Yol("Değişen", "A", "önbellek");
+        Directory.CreateDirectory(eskiYer);
+        File.WriteAllText(Path.Combine(eskiYer, "taşınan veri.bin"), new string('v', 3000));
+        r.Dogru(Bekle(() => Bul(Path.Combine(eskiYer, "taşınan veri.bin")) >= 0, 10000), "canlı: yerine yenisi konacak klasör dizinde");
+        Thread.Sleep(1200);
+        Komut("ren \"" + Yol("Değişen", "A") + "\" B & md \"" + Yol("Değişen", "A") + "\" & md \"" + eskiYer + "\"");
+        var yeniYer = Yol("Değişen", "B", "önbellek", "taşınan veri.bin");
+        var tasindi2 = Bekle(() => Bul(yeniYer) >= 0 && Bul(Path.Combine(eskiYer, "taşınan veri.bin")) < 0, 15000);
+        r.Dogru(tasindi2 && m.Dizin.Ara(new Sorgu("\"taşınan veri\""), CancellationToken.None).Length == 1 && Bul(eskiYer) >= 0,
+            "canlı: adı değiştirilip yerine yenisi konan klasör: eski dosya yalnızca yeni adlı klasörde (" +
+            string.Join(" | ", m.Dizin.Ara(new Sorgu("\"taşınan veri\""), CancellationToken.None).Select(i => m.Dizin.Yol(i).Substring(kok.Length))) + ")");
+
         // Tarama sürerken gelen değişiklik kaybolmaz.
         var taramaSirasinda = Yol("tarama sırasında.txt");
         var tarama = m.TaraAsync();
@@ -430,9 +498,14 @@ internal static class DizinDenetimleri
             "diskler: yalnızca Windows'un kurulu olduğu disk (" + string.Join(" ", diskler) + "; Windows'a göre " + sistem + ")");
         var ek = Guid.NewGuid().ToString("N").Substring(0, 8);
         var (oburDisk, oburKlasor) = OburDisk(diskler[0], ek);
-        r.Yaz(oburDisk is null
-            ? "Öbür disk: bu makinede yazılabilen başka sabit disk yok; \"öbür disk aranmıyor\" denetimleri atlandı."
-            : "Öbür disk: " + oburDisk + " (denetim klasörü " + oburKlasor + ")");
+        if (oburDisk is null)
+        {
+            r.Atlandi("Öbür disk: bu makinede yazılabilen başka sabit disk yok; \"öbür disk aranmıyor\" denetimleri yapılamadı.");
+        }
+        else
+        {
+            r.Yaz("Öbür disk: " + oburDisk + " (denetim klasörü " + oburKlasor + ")");
+        }
         try
         {
             TamDiskIc(r, diskler, oburDisk, oburKlasor, ek);

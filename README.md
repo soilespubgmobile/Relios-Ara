@@ -14,7 +14,7 @@ Windows'un diski aranır; hangi diskin arandığı ve programın sürümü pence
   - Birden çok kelime: hepsi adda geçmeli, sırası önemsiz (`tatil 2024`).
   - `.pdf` ya da `*.pdf`: uzantıya göre; birden çok uzantıdan biri (`.jpg .png`). `*.*` her şeye uyar.
   - Tırnak içi aynen ve sırayla (`"yıllık rapor"`); `*` araya her şey girebilir (`rapor*2024`), `?` tek karakter (`a?c`).
-  - Ters bölü: klasör ipucu, tam yolda geçmeli (`downloads\ .mp4`, `projeler\relios`).
+  - Ters bölü: klasör ipucu, tam yolda geçmeli (`downloads\ .mp4`, `downloads\*.mp4`, `projeler\relios`).
   - Tür: Tümü, Klasör, Video, Resim, Ses, Belge, Arşiv, Program.
   - Değiştirilme (bugün, bu hafta, bu ay, bu yıl) ve boyut (100 MB+, 1 GB+) seçenekleri.
 - **Son değişenler:** en son kaydedilen ya da değişen dosyalar.
@@ -28,9 +28,10 @@ Windows'un diski aranır; hangi diskin arandığı ve programın sürümü pence
   (bulutta olan dosyalar indirilmesin diye okunmaz).
 - **Sistem dosyaları** (Windows'un ve programların kendi dosyaları: diskin kökündeki Windows, Program Files…; AppData, gizli dosyalar,
   noktayla başlayan klasörler): alttaki "göster / gizle" düğmesi dört görünümde de aynıdır. Ara, Son değişenler ve Kopyalar'da baştan
-  gizlidirler (kaç tane gizlendiği yazar); Yer kaplayanlar'da baştan gösterilirler (yer hesabı eksik kalmasın). Düğmeye basınca seçimin
-  bütün görünümlerde geçerli olur (program kapanana kadar). Klasörlerde gezerken klasörün içindekilerden yalnızca gizli işaretli olanlar
-  ayrılır (kapladıkları yer düğmede yazar; Windows, Program Files gibi klasörlerin kendisi listede kalır); bir sistem klasörünün içine
+  gizlidirler (sayılabildiğinde kaç tane gizlendiği yazar: Ara'da her zaman; Kopyalar'da ve dolu listelerde yalnızca "gizli" yazar);
+  Yer kaplayanlar'da baştan gösterilirler (yer hesabı eksik kalmasın). Düğmeye basınca seçimin bütün görünümlerde geçerli olur
+  (program kapanana kadar). Klasörlerde gezerken gizli işaretli öğeler ve sistem klasörlerinin kendisi (kökteki Windows, Program Files;
+  AppData, noktayla başlayan klasörler) ayrılır; kaç öğenin gizlendiği ve kapladıkları yer düğmede yazar. Bir sistem klasörünün içine
   kendin girersen içindekiler gizlenmez.
 - Sütun başlığına tıklayınca sıralama: ad, klasör, boyut, değiştirilme.
 - Seçili öğe: **Aç** (Enter, çift tık), **Klasörünü aç** (Ctrl + Enter; Gezgin'de seçili olarak), **Yolu kopyala** (Ctrl + C),
@@ -75,5 +76,7 @@ C# WPF, .NET Framework 4.8 (Windows 10 ve 11'in kendi parçası). Derleme ve bü
 - `--dizin-kontrol`: gerçek disk (Türkçe adlar, uzun yol, bağlantı döngüsü, gizli dosya, 3 GB dosya), Windows'un bağımsız
   listesiyle birebir karşılaştırma, canlı güncelleme, Windows'un diskinde hız ve bellek; makinedeki öbür disk taranmıyor ve izlenmiyor.
 - `--pencere-kontrol`: gerçek pencereyle uçtan uca (arama, görünümler, Enter, klavye odağı, klasör boyutları, klasörlerde gezme,
-  sistem dosyaları düğmesi, sürüm yazısı), ekran görüntüleri.
+  sistem dosyaları düğmesi, sürüm yazısı, dar pencere, rastgele gezinme; benzetilen olayların yanında gerçek fare ve klavye olaylarıyla:
+  tık, çift tık, sürükleme, sağ tık, basılı tutulan tuş), ekran görüntüleri.
+- Bir denetim GitHub'da "bu makinede yapılamadı" diye atlanırsa koşu hata verir (yeşil koşu atlanan denetim gizlemez).
 - Açılış denetimi: gerçek program, tek pencere, kayıt, boştayken işlemci, kapanınca hiçbir şey çalışmıyor.

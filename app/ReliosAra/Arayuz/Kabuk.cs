@@ -58,6 +58,36 @@ internal static class Kabuk
     /// <summary>Adında Windows'un yasakladığı karakter olan öğe (ör. Linux'ta NTFS diske yazılmış): Windows programları onu açamaz.</summary>
     internal const string YasakKarakter = "Bu öğenin adında Windows'un desteklemediği bir karakter var (\", <, >, | ya da denetim karakteri): Windows programları onu açamaz.";
 
+    /// <summary>Windows'un kabuğunun (Gezgin, dosya açma) açabildiği en uzun yol: 260 karakterden kısa olmalı.</summary>
+    internal const int UzunYolSiniri = 260;
+
+    internal const string Yok = "Bu öğe artık yok (taşınmış ya da silinmiş olabilir).";
+
+    /// <summary>Yolu Windows'un sınırından uzun olan öğe açılamazsa (öğe duruyor; "artık yok" demek yanlış olurdu).</summary>
+    internal static string UzunYol(string yol) =>
+        "Bu öğenin yolu çok uzun (" + yol.Length.ToString(CultureInfo.InvariantCulture) + " karakter): Windows " +
+        UzunYolSiniri.ToString(CultureInfo.InvariantCulture) + " karakterden uzun yolları açamıyor. Üst klasörlerinden birinin adını kısaltıp yeniden dene.";
+
+    /// <summary>
+    /// Öğe diskte var mı. Yolu çok uzun olan öğe için de doğru yanıt verir (uzun yollara Windows'un "\\?\" önekiyle bakılır; öneksiz
+    /// bakınca Windows böyle öğeyi yok sayar: eskiden uzun yollu dosya açılmak istenince "artık yok" deniyordu).
+    /// </summary>
+    internal static bool Var(string yol)
+    {
+        if (File.Exists(yol) || Directory.Exists(yol))
+        {
+            return true;
+        }
+
+        if (Path.DirectorySeparatorChar != '\\' || yol.Length < UzunYolSiniri - 12)
+        {
+            return false;
+        }
+
+        var uzun = Tarayici.UzunYol(yol);
+        return File.Exists(uzun) || Directory.Exists(uzun);
+    }
+
     public static string? Ac(string yol)
     {
         try
@@ -67,9 +97,9 @@ internal static class Kabuk
                 return YasakKarakter;
             }
 
-            if (!File.Exists(yol) && !Directory.Exists(yol))
+            if (!Var(yol))
             {
-                return "Bu öğe artık yok (taşınmış ya da silinmiş olabilir).";
+                return Yok;
             }
 
             var bilgi = new System.Diagnostics.ProcessStartInfo(yol) { UseShellExecute = true };
@@ -86,7 +116,7 @@ internal static class Kabuk
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException or ArgumentException or NotSupportedException)
         {
             Gunluk.Hata("Açma", ex);
-            return "Açılamadı: " + ex.Message;
+            return yol.Length >= UzunYolSiniri ? UzunYol(yol) : "Açılamadı: " + ex.Message;
         }
     }
 
@@ -97,9 +127,26 @@ internal static class Kabuk
         {
             var gezgin = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
             string arg;
-            if (File.Exists(yol) || Directory.Exists(yol))
+            if (yol.Length < UzunYolSiniri && (File.Exists(yol) || Directory.Exists(yol)))
             {
                 arg = "/select,\"" + yol + "\"";
+            }
+            else if (yol.Length >= UzunYolSiniri && yol.IndexOfAny(Path.GetInvalidPathChars()) < 0 && Var(yol))
+            {
+                // Yolu Windows'un sınırından uzun: Gezgin onu seçili gösteremez (ilgisiz bir klasör açardı). Yolu sınıra sığan en yakın
+                // üst klasör açılır.
+                var ustKlasor = Tarayici.Ust(yol);
+                while (ustKlasor is { Length: >= UzunYolSiniri - 12 })
+                {
+                    ustKlasor = Tarayici.Ust(ustKlasor);
+                }
+
+                if (string.IsNullOrEmpty(ustKlasor) || !Directory.Exists(ustKlasor))
+                {
+                    return UzunYol(yol);
+                }
+
+                arg = "\"" + ustKlasor + "\"";
             }
             else if (Tarayici.Ust(yol) is { } ust && Directory.Exists(ust)) // adı yasak karakterliyse de bulunduğu klasör açılır
             {
@@ -107,7 +154,7 @@ internal static class Kabuk
             }
             else
             {
-                return "Bu öğe artık yok (taşınmış ya da silinmiş olabilir).";
+                return Yok;
             }
 
             using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(gezgin, arg) { UseShellExecute = false });

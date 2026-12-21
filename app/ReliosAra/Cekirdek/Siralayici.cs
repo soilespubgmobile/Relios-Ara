@@ -271,7 +271,9 @@ internal static class Siralayici
 
     /// <summary>
     /// Windows'un ya da programların kendi dosyası mı: gizli / sistem öğe, gizli bir klasörün içinde, diskin kökündeki Windows, Program Files
-    /// gibi bir klasörde, AppData'da ya da noktayla başlayan bir klasörde. <paramref name="onbellek"/>: klasör başına sonuç (aynı işte paylaşılır).
+    /// gibi bir klasörde, AppData'da ya da noktayla başlayan bir klasörde. Böyle bir klasörün kendisi de sistem öğesidir (diskin kökündeki
+    /// "Windows", "Program Files" satırı; "node_modules", ".git" klasörü): sistem dosyaları gizliyken klasörün içi gizlenip kendisi listede
+    /// kalmasın. <paramref name="onbellek"/>: klasör başına sonuç (aynı işte paylaşılır).
     /// </summary>
     internal static bool Sistem(Dizin d, int i, Dictionary<int, bool> onbellek)
     {
@@ -280,7 +282,8 @@ internal static class Siralayici
             return true;
         }
 
-        var u = d.Ust[i];
+        // Klasörde kendisine, dosyada bulunduğu klasöre bakılır (sistem yeri olan klasörün içindeki her şey de sistem yeridir).
+        var u = d.Klasor(i) ? i : d.Ust[i];
         if (!onbellek.TryGetValue(u, out var gurultu))
         {
             gurultu = SistemYeri(d, u);

@@ -24,6 +24,9 @@ internal sealed class AnaPencere : Window
     /// <summary>Son değişenler ve yer kaplayanlarda gösterilen en çok öğe.</summary>
     internal const int SinirliListe = 1000;
 
+    private const string SistemIpucu = "Windows'un ve programların kendi dosyaları: Windows, Program Files, AppData, gizli dosyalar, noktayla başlayan klasörler…\n" +
+                                       "Seçimin bütün görünümlerde geçerli olur (program kapanana kadar).";
+
     /// <summary>Sonuçlar gelmeden basılan Enter, sonuçlar en geç bu sürede gelirse işlenir.</summary>
     private static readonly TimeSpan BekleyenEnterSuresi = TimeSpan.FromSeconds(4);
 
@@ -56,8 +59,12 @@ internal sealed class AnaPencere : Window
     private readonly TextBlock _sistemYazi;
     private readonly TextBlock _surumYazi;
     private readonly FrameworkElement _yolSatiri;
+    private readonly FrameworkElement _yolAlani;
     private readonly Button _ustDugmesi;
     private readonly TextBlock _yolYazi;
+    private readonly FrameworkElement _altCubuk;
+    private readonly FrameworkElement _durumAlani;
+    private readonly Dictionary<Siralama, Button> _baslikDugmeleri = new();
     private MenuItem? _menuAc;
     private readonly Dictionary<string, int[]> _karsilastirmalar = new();
     private readonly Dictionary<Siralama, TextBlock> _basliklar = new();
@@ -97,6 +104,15 @@ internal sealed class AnaPencere : Window
     /// <summary>Üst klasöre çıkılınca, sonuçlar gelince seçilecek öğe (çıkılan klasör).</summary>
     private string? _secilecekYol;
 
+    /// <summary>Klasör yolu satırındaki yolun tamamı (dar yerde baştan kısaltılarak gösterilir).</summary>
+    private string _yolTam = "";
+
+    /// <summary>Çift tıkın ilk tıkının geldiği satır (bkz. SatiraTiklandi).</summary>
+    private SonucSatiri? _ilkTik;
+
+    /// <summary>Son aramanın yapıldığı andaki durum (dizin açılıyor mu, hazır mı): değişince yazılar yeniden yazılır.</summary>
+    private (bool Aciliyor, bool Hazir) _gosterilenHal;
+
     /// <summary>Son basılan tuş, işlenen Alt + ↑ idi: ardından Alt bırakılınca pencere Windows'un menü kipine girmez (bkz. PencereIletisi).</summary>
     private bool _altYukariIslendi;
     private List<int[]> _gruplar = new();
@@ -112,10 +128,13 @@ internal sealed class AnaPencere : Window
     {
         _merkez = merkez;
         Parca.PencereyiHazirla(this, Sabitler.Ad, boyutlanir: true);
-        Width = 1180;
-        Height = 780;
         MinWidth = 860;
         MinHeight = 560;
+        // Küçük ekranda ya da büyütülmüş ölçekte pencere ekranın çalışma alanından büyük açılmaz (eskiden 1366 × 768 ekranda ya da %150
+        // ölçekli 1920 × 1080'de başlık düğmeleri ve alt çubuk ekranın dışında kalıyordu).
+        var alan = SystemParameters.WorkArea;
+        Width = Math.Max(MinWidth, Math.Min(1180, alan.Width));
+        Height = Math.Max(MinHeight, Math.Min(780, alan.Height));
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
         // ---------- arama kutusu ----------
@@ -301,10 +320,14 @@ internal sealed class AnaPencere : Window
         _yolYazi = Parca.Yazi("", 13, "Yazi2");
         _yolYazi.TextTrimming = TextTrimming.CharacterEllipsis;
         _yolYazi.Margin = new Thickness(12, 0, 0, 0);
+        // Yol sığmıyorsa baştan kısaltılır (bkz. YoluSigdir): pencere daralıp genişledikçe yeniden.
+        var yolAlani = new Border { Child = _yolYazi };
+        yolAlani.SizeChanged += (_, _) => YoluSigdir();
+        _yolAlani = yolAlani;
         var yolSatiri = new DockPanel { Margin = new Thickness(0, 0, 0, 12), LastChildFill = true, Visibility = Visibility.Collapsed };
         DockPanel.SetDock(_ustDugmesi, Dock.Left);
         yolSatiri.Children.Add(_ustDugmesi);
-        yolSatiri.Children.Add(_yolYazi);
+        yolSatiri.Children.Add(yolAlani);
         _yolSatiri = yolSatiri;
         var secimAlani = new StackPanel();
         secimAlani.Children.Add(secimSatiri);
@@ -337,6 +360,7 @@ internal sealed class AnaPencere : Window
             Grid.SetColumn(b, sutun);
             baslik.Children.Add(b);
             _basliklar[s] = yazi;
+            _baslikDugmeleri[s] = b;
         }
 
         _liste = new ListBox
@@ -348,15 +372,15 @@ internal sealed class AnaPencere : Window
             SelectionMode = SelectionMode.Single,
         };
         System.Windows.Automation.AutomationProperties.SetName(_liste, "Sonuçlar");
-        _liste.MouseDoubleClick += (_, e) =>
-        {
-            if (e.ChangedButton == MouseButton.Left && e.OriginalSource is DependencyObject o && Ust<ListBoxItem>(o) is not null)
-            {
-                SeciliyiAc();
-            }
-        };
+        // Çift tık (bkz. SatiraTiklandi). Satır, tıkı işleyip seçildikten sonra (olay "işlendi" olsa da) buraya gelir.
+        _liste.AddHandler(UIElement.MouseLeftButtonDownEvent, new MouseButtonEventHandler((_, e) =>
+            SatiraTiklandi(e.OriginalSource is DependencyObject o && Ust<ListBoxItem>(o) is { } li ? _liste.ItemContainerGenerator.ItemFromContainer(li) as SonucSatiri : null, e.ClickCount)),
+            handledEventsToo: true);
         _liste.SelectionChanged += (_, _) => SecimDegisti();
-        _liste.PreviewMouseLeftButtonDown += (_, e) => _surukleBas = e.GetPosition(_liste);
+        // Sürükleme yalnızca bir satıra basılarak başlar; düğme bırakılınca unutulur (eskiden unutulmuyordu: sonradan listenin dışında bir
+        // yere basıp fareyi satırların üstünden geçirmek seçili dosyanın sürüklenmesini başlatabiliyordu).
+        _liste.PreviewMouseLeftButtonDown += (_, e) => _surukleBas = e.OriginalSource is DependencyObject o && Ust<ListBoxItem>(o) is not null ? e.GetPosition(_liste) : (Point?)null;
+        _liste.PreviewMouseLeftButtonUp += (_, _) => _surukleBas = null;
         _liste.PreviewMouseMove += SurukleBirak;
         _liste.ContextMenu = SagTikMenusu();
         _liste.ContextMenuOpening += (_, e) =>
@@ -421,8 +445,7 @@ internal sealed class AnaPencere : Window
             Margin = new Thickness(6, 0, 0, 0),
             Focusable = false,
             Visibility = Visibility.Collapsed,
-            ToolTip = "Windows'un ve programların kendi dosyaları: Windows, Program Files, AppData, gizli dosyalar, noktayla başlayan klasörler…\n" +
-                      "Seçimin bütün görünümlerde geçerli olur (program kapanana kadar).",
+            ToolTip = SistemIpucu,
         };
         System.Windows.Automation.AutomationProperties.SetName(_sistemDugmesi, "Sistem dosyaları");
         _sistemDugmesi.Click += (_, _) => SistemDosyalari(!SistemGosteriliyor(_gorunum));
@@ -443,28 +466,40 @@ internal sealed class AnaPencere : Window
         };
         System.Windows.Automation.AutomationProperties.SetName(yenile, "Yeniden tara");
         yenile.Click += (_, _) => YenidenTara();
-        var durum = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        var durumSatiri = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top };
+        durumSatiri.Children.Add(_donen);
+        durumSatiri.Children.Add(_dizinYazi);
+        durumSatiri.Children.Add(yenile);
+        _durumAlani = durumSatiri;
         // Hangi sürümün açık olduğu (eski exe ile yenisi karışmasın).
         _surumYazi = Parca.Yazi("sürüm " + Sabitler.Surum, 12, "Yazi4");
-        _surumYazi.Margin = new Thickness(8, 0, 0, 0);
+        _surumYazi.Margin = new Thickness(14, 0, 8, 0);
         _surumYazi.ToolTip = Sabitler.Ad + " " + Sabitler.Surum;
-        durum.Children.Add(_donen);
-        durum.Children.Add(_dizinYazi);
-        durum.Children.Add(yenile);
-        durum.Children.Add(_surumYazi);
-        var solAlt = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        var sonucSatiri = new StackPanel { Orientation = Orientation.Horizontal };
+        // Alt çubuk iki satırdır. Üstte: solda sonuç sayısı ve sistem dosyaları düğmesi, sağda dizinin durumu. Altta: solda seçili öğenin
+        // işlemleri ve yolu, sağda sürüm. 1.2.0'da hepsi tek satırdaydı: bir satır seçilince işlem düğmeleri, sonuç yazısına ve sistem
+        // dosyaları düğmesine kalan yeri daraltıyor, "göster" / "gizle" kesiliyor, tıklanamıyordu (dar pencerede; kopyalar görünümünde
+        // öntanımlı genişlikte de). Sonuç yazısı ve düğme yan yana sığmazsa düğme alt satıra iner; yazılar "…" ile kısalırsa tamamı
+        // ipucundadır. Alttaki satırın yüksekliği sabittir: bir satır seçilince (işlem düğmeleri görününce) liste kaymaz.
+        var sonucSatiri = new WrapPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         _sonucYazi.VerticalAlignment = VerticalAlignment.Center;
+        _sonucYazi.TextTrimming = TextTrimming.CharacterEllipsis;
+        _sistemYazi.TextTrimming = TextTrimming.CharacterEllipsis;
         sonucSatiri.Children.Add(_sonucYazi);
         sonucSatiri.Children.Add(_sistemDugmesi);
-        solAlt.Children.Add(sonucSatiri);
-        solAlt.Children.Add(_secimYazi);
-        var alt = new DockPanel { Margin = new Thickness(2, 10, 0, 0), LastChildFill = true, MinHeight = 40 };
-        DockPanel.SetDock(durum, Dock.Right);
+        var ustSatir = new DockPanel { LastChildFill = true, MinHeight = 28 };
+        DockPanel.SetDock(durumSatiri, Dock.Right);
+        ustSatir.Children.Add(durumSatiri);
+        ustSatir.Children.Add(sonucSatiri);
+        var altSatir = new DockPanel { LastChildFill = true, Height = 34, Margin = new Thickness(0, 4, 0, 0) };
+        DockPanel.SetDock(_surumYazi, Dock.Right);
         DockPanel.SetDock(_islemler, Dock.Left);
-        alt.Children.Add(durum);
-        alt.Children.Add(_islemler);
-        alt.Children.Add(solAlt);
+        altSatir.Children.Add(_surumYazi);
+        altSatir.Children.Add(_islemler);
+        altSatir.Children.Add(_secimYazi);
+        var alt = new StackPanel { Margin = new Thickness(2, 8, 0, 0) };
+        alt.Children.Add(ustSatir);
+        alt.Children.Add(altSatir);
+        _altCubuk = alt;
 
         var kok = new Grid { Margin = new Thickness(16, 4, 16, 14) };
         kok.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -518,6 +553,7 @@ internal sealed class AnaPencere : Window
                 CanliYenile();
             }
         };
+        Surukleyici = yol => DragDrop.DoDragDrop(_liste, new DataObject(DataFormats.FileDrop, new[] { yol }), DragDropEffects.Copy | DragDropEffects.Link);
         Loaded += (_, _) =>
         {
             _kutu.Focus();
@@ -586,6 +622,15 @@ internal sealed class AnaPencere : Window
 
     internal string BosMetni => _bosKutu.Visibility == Visibility.Visible ? _bosYazi.Text : "";
 
+    /// <summary>Liste boşken ortada gösterilen yazı (denetimler için: yazının her değişimi izlenir).</summary>
+    internal TextBlock BosYazisi => _bosYazi;
+
+    /// <summary>Seçili öğenin işlem düğmeleri ("Aç", "Klasörünü aç", "Yolu kopyala"; seçim yokken görünmez).</summary>
+    internal FrameworkElement Islemler => _islemler;
+
+    /// <summary>Alt çubukta seçili öğenin yolu / kopya karşılaştırması yazısı.</summary>
+    internal TextBlock SecimYazisi => _secimYazi;
+
     internal Gorunum SeciliGorunum => _gorunum;
 
     /// <summary>Son aramanın bitmesini beklemek için (denetimler).</summary>
@@ -623,10 +668,52 @@ internal sealed class AnaPencere : Window
     /// <summary>Sağ alttaki sürüm yazısı.</summary>
     internal TextBlock SurumYazisi => _surumYazi;
 
-    /// <summary>Klasör yolu satırındaki yol (satır görünmüyorsa boş).</summary>
-    internal string YolMetni => _yolSatiri.Visibility == Visibility.Visible ? _yolYazi.Text : "";
+    /// <summary>Klasör yolu satırındaki yol, tamamı (satır görünmüyorsa boş).</summary>
+    internal string YolMetni => _yolSatiri.Visibility == Visibility.Visible ? _yolTam : "";
+
+    /// <summary>Klasör yolu satırında görünen yazı (yol sığmıyorsa baştan kısaltılmış: "…\üst\klasör").</summary>
+    internal TextBlock YolYazisi => _yolYazi;
 
     internal Button UstDugmesi => _ustDugmesi;
+
+    internal Button SistemDugmesi => _sistemDugmesi;
+
+    internal Button AcDugmesi => _acDugmesi;
+
+    internal Button SiralamaDugmesi(Siralama s) => _baslikDugmeleri[s];
+
+    internal RadioButton GorunumDugmesiNesnesi(Gorunum g) => _gorunumDugmeleri[(int)g];
+
+    internal RadioButton BoyutTuruDugmesi(bool klasorler) => (RadioButton)_boyutTurleri.Children[klasorler ? 1 : 0];
+
+    /// <summary>Alt çubuk, üst satırındaki durum alanı (sağda), sonuç yazısı ve durum yazısı (yerleşim denetimleri için).</summary>
+    internal FrameworkElement AltCubuk => _altCubuk;
+
+    internal FrameworkElement DurumAlani => _durumAlani;
+
+    internal TextBlock SonucYazisi => _sonucYazi;
+
+    internal TextBlock DizinYazisi => _dizinYazi;
+
+    internal TextBlock SistemYazisi => _sistemYazi;
+
+    /// <summary>Listeye gelen son fare tıkının sayacı (denetimler için: art arda hızlı tıklarda 3, 4… diye sürer).</summary>
+    internal int SonTikSayisi { get; private set; }
+
+    /// <summary>Alt çubukta seçili öğenin yolu / son işlem yazısı.</summary>
+    internal string SecimMetni => _secimYazi.Text;
+
+    /// <summary>Sağ tık menüsünün ilk satırı ("Aç" / "İçine gir").</summary>
+    internal string MenuAcMetni => _menuAc?.Header as string ?? "";
+
+    /// <summary>Denetimler için: her aramanın başında, arka plandaki iş parçacığında çağrılır (aramayı yavaşlatmak ve saymak için). Programda null.</summary>
+    internal Action? AramaBasinda { get; set; }
+
+    /// <summary>Denetimler için: kapatılırsa liste yenilenmeden önce seçim kaldırılmaz (önlem olmadan ne olduğunu görmek için).</summary>
+    internal bool SecimiOnceKaldir { get; set; } = true;
+
+    /// <summary>Dosyayı sürükleyip bırakma (denetimlerde yerine kayıt tutan bir işlev konur: gerçek sürükleme başlamaz).</summary>
+    internal Action<string> Surukleyici { get; set; }
 
     /// <summary>İlk işlem düğmesinin yazısı: "Aç" ya da (klasörlerde gezerken, klasör seçiliyse) "İçine gir".</summary>
     internal string AcMetni => _acYazi.Text;
@@ -806,14 +893,43 @@ internal sealed class AnaPencere : Window
         var gezgin = KlasorGezgini;
         _yolSatiri.Visibility = gezgin ? Visibility.Visible : Visibility.Collapsed;
         _ustDugmesi.IsEnabled = _icKlasor is not null;
-        var yol = _icKlasor ?? KokYazisi();
-        _yolYazi.Text = yol;
-        _yolYazi.ToolTip = yol;
+        _yolTam = _icKlasor ?? KokYazisi();
+        _yolYazi.ToolTip = _yolTam;
+        YoluSigdir();
         _ipucu.Text = _gorunum == Gorunum.Ara
             ? "Dosya ya da klasör adı yaz…"
             : gezgin
                 ? "Bu klasörün içinde süz: ad ya da .uzantı  (boş: içindekiler)"
                 : "Süz: ad, .uzantı ya da klasör\\  (boş: hepsi)";
+    }
+
+    /// <summary>
+    /// Yol satırına yolu yazar; sığmıyorsa baştan kısaltır ("…\üst\bulunulan klasör"): bulunulan klasörün adı hep görünsün (eskiden yazı
+    /// sondan kesiliyor, derin klasörlerde tam o ad kayboluyordu). Tamamı ipucunda.
+    /// </summary>
+    private void YoluSigdir()
+    {
+        var genislik = _yolAlani.ActualWidth - _yolYazi.Margin.Left - _yolYazi.Margin.Right;
+        var metin = _yolTam;
+        if (genislik > 0 && metin.Length > 0)
+        {
+            try
+            {
+                var tip = new Typeface(_yolYazi.FontFamily, _yolYazi.FontStyle, _yolYazi.FontWeight, _yolYazi.FontStretch);
+                var nokta = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+                metin = Bicim.YolKisalt(metin, genislik - 1, s => new FormattedText(s, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, tip, _yolYazi.FontSize, Brushes.Black, nokta).WidthIncludingTrailingWhitespace);
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or NotSupportedException)
+            {
+                // Ölçülemezse yol olduğu gibi yazılır (sığmayan kısım sondan "…" ile kesilir).
+                metin = _yolTam;
+            }
+        }
+
+        if (_yolYazi.Text != metin)
+        {
+            _yolYazi.Text = metin;
+        }
     }
 
     internal void SiralamaSec(Siralama s)
@@ -884,16 +1000,20 @@ internal sealed class AnaPencere : Window
         var gezgin = gorunum == Gorunum.YerKaplayanlar && klasorBoyutlari;
         var icKlasor = _icKlasor;
         var ilkTarama = !_merkez.Hazir;
+        // Dizin açılıyor (kayıt okunuyor ya da daha başlatılmadı) / ilk tarama: yazılar bu duruma göre yazılır; durum değişince
+        // (bkz. HalDegistiyseAra) arama yinelenir.
+        var aciliyor = DizinAciliyor;
+        _gosterilenHal = (aciliyor, !ilkTarama);
         if (gorunum == Gorunum.Ara && new Sorgu(metin, tur).Bos && tur == 255 && tarih == 0 && boyutSiniri == 0)
         {
             _sonuclar.Ayarla(d, Array.Empty<int>());
             _gosterilenDizin = d;
             _gosterilenSurum = surum;
-            _sonucYazi.Text = "";
+            SonucuYaz("");
             _gizliSistem = 0;
             _gizliBoyut = -1;
             SistemDugmesiniYaz(gorunum, gezgin);
-            BosGoster(_merkez.Yukleniyor
+            BosGoster(aciliyor
                 ? "Dizin açılıyor…"
                 : ilkTarama
                     ? DiskAdi(buyuk: true) + " ilk kez taranıyor; bu yalnızca bir kez biraz sürer.\nBu sırada da arayabilirsin: bulunanlar hemen gösterilir."
@@ -915,11 +1035,13 @@ internal sealed class AnaPencere : Window
             _sonuclar.Ayarla(d, Array.Empty<int>());
             _gosterilenDizin = d;
             _gosterilenSurum = surum;
-            _sonucYazi.Text = "";
+            SonucuYaz("");
             _gizliSistem = gorunum == Gorunum.Kopyalar && !sistemGoster ? -1 : 0;
             _gizliBoyut = -1;
             SistemDugmesiniYaz(gorunum, gezgin);
-            BosGoster(gorunum == Gorunum.Kopyalar ? "Kopyalar disk tarandıktan sonra gösterilir." : "Klasör boyutları disk tarandıktan sonra gösterilir.");
+            BosGoster(aciliyor
+                ? "Dizin açılıyor…"
+                : gorunum == Gorunum.Kopyalar ? "Kopyalar disk tarandıktan sonra gösterilir." : "Klasör boyutları disk tarandıktan sonra gösterilir.");
             if (odakListede)
             {
                 _kutu.Focus();
@@ -932,8 +1054,10 @@ internal sealed class AnaPencere : Window
         }
 
         var saat = System.Diagnostics.Stopwatch.StartNew();
+        var basinda = AramaBasinda;
         var gorev = Task.Run(() =>
         {
+            basinda?.Invoke();
             // Klasör boyutları her görünümde gösterilir (boyut sütunu, boyuta göre sıralama): canlı güncellemelerden sonra eski kalmasınlar
             // (eskiden yalnızca "Yer kaplayanlar > Klasörler"de yenileniyordu; aramada yeni klasörün boyutu boş, büyüyenin eski görünüyordu).
             // İlk taramada dizin sürekli büyür: boyutlar tarama bitince hesaplanır.
@@ -1006,7 +1130,7 @@ internal sealed class AnaPencere : Window
             if (t.IsFaulted)
             {
                 Gunluk.Hata("Arama", t.Exception!.GetBaseException());
-                _sonucYazi.Text = "Arama yapılamadı.";
+                SonucuYaz("Arama yapılamadı.");
                 _bekleyenEnter = 0;
                 AramaBitti();
                 return;
@@ -1053,6 +1177,14 @@ internal sealed class AnaPencere : Window
                 }
 
                 SistemDugmesiniYaz(gorunum, gezgin);
+                // Seçili satır varken liste yenilenirse liste kutusu eski seçimi yeni listede arar: bulamaz (satırlar yenidir), ararken de
+                // bütün satırları tek tek oluşturur; yüz binlerce sonuçta pencere o an donardı. Seçim önce kaldırılır; korunacaksa (canlı
+                // yenileme) aşağıda yerine konur.
+                if (SecimiOnceKaldir && _liste.SelectedIndex >= 0)
+                {
+                    _liste.SelectedIndex = -1;
+                }
+
                 _sonuclar.Ayarla(d, sonuc);
                 _gosterilenDizin = d;
                 _gosterilenSurum = surum;
@@ -1070,7 +1202,7 @@ internal sealed class AnaPencere : Window
                     _liste.ScrollIntoView(_sonuclar.Satir(0));
                 }
 
-                _sonucYazi.Text = gorunum switch
+                SonucuYaz(gorunum switch
                 {
                     Gorunum.Ara => Bicim.Sayi(sonuc.Length) + " sonuç · " + saat.Elapsed.TotalSeconds.ToString("0.00", Tr) + " sn",
                     Gorunum.SonDegisenler => "En son değişen " + Bicim.Sayi(sonuc.Length) + " dosya",
@@ -1084,10 +1216,10 @@ internal sealed class AnaPencere : Window
                             ? Bicim.Sayi(sonuc.Length) + " öğe · toplam " + Bicim.Boyut(t.Result.Toplam)
                             : (t.Result.Kirpildi ? "En büyük " : "") + Bicim.Sayi(sonuc.Length) + " öğe",
                     _ => "En büyük " + Bicim.Sayi(sonuc.Length) + " dosya",
-                };
+                });
                 if (sonuc.Length == 0)
                 {
-                    BosGoster(_merkez.Yukleniyor
+                    BosGoster(aciliyor
                         ? "Dizin açılıyor…"
                         : ilkTarama
                             ? "Henüz bulunamadı; " + DiskAdi() + " taranıyor…"
@@ -1198,6 +1330,13 @@ internal sealed class AnaPencere : Window
             : hal == KlasorHali.Baglanti
                 ? "Bu klasör bir bağlantı: başka bir yeri gösterir, içindekiler taranmaz ve sayılmaz."
                 : "Bu klasör boş.";
+
+    /// <summary>Sonuç sayısı yazısı (dar yerde "…" ile kısalırsa tamamı ipucunda).</summary>
+    private void SonucuYaz(string metin)
+    {
+        _sonucYazi.Text = metin;
+        _sonucYazi.ToolTip = metin.Length > 0 ? metin : null;
+    }
 
     private void BosGoster(string? metin)
     {
@@ -1388,6 +1527,8 @@ internal sealed class AnaPencere : Window
                 : gezgin
                     ? Bicim.Sayi(_gizliSistem) + " sistem öğesi gizli" + (_gizliBoyut >= 0 ? " (" + Bicim.Boyut(_gizliBoyut) + ")" : "") + " · göster"
                     : Bicim.Sayi(_gizliSistem) + " sistem dosyası gizli · göster";
+        // Dar yerde yazı "…" ile kısalabilir: tamamı ipucunda da durur.
+        _sistemDugmesi.ToolTip = _sistemYazi.Text + "\n\n" + SistemIpucu;
     }
 
     /// <summary>Kopyalarda seçili dosyanın grubu: içerikler (bir kez) karşılaştırılır, sonuç alta yazılır.</summary>
@@ -1493,11 +1634,40 @@ internal sealed class AnaPencere : Window
             System.Windows.Automation.AutomationProperties.SetName(_acDugmesi, ad);
         }
 
+        if (_menuAc is not null)
+        {
+            _menuAc.Header = ad;
+        }
+
         _secimYazi.Text = s?.Yol ?? "";
         _secimYazi.ToolTip = s?.Yol;
         if (_gorunum == Gorunum.Kopyalar)
         {
             KopyaGrubunuDenetle(s);
+        }
+    }
+
+    /// <summary>
+    /// Listede fare tıkı (satir: tıklanan satır, yoksa null; tik: Windows'un tık sayacı). Çift tık: aynı satıra art arda iki tık. WPF'in kendi
+    /// çift tık olayı yalnızca sayacın ikinci tıkında gelir; fare aynı yerdeyken art arda hızlı tıklarda (klasörden klasöre çift tıklayarak
+    /// inerken) sayaç 3, 4… diye sürdüğü için ikinci çift tık yutuluyordu. Burada her çift sayılı tık, bir önceki tık aynı satıra geldiyse
+    /// çift tıktır (Gezgin'deki gibi). Liste iki tık arasında yenilendiyse (o yerdeki satır artık başka bir öğe) çift tık sayılmaz:
+    /// kullanıcının seçmediği bir öğe açılmaz.
+    /// </summary>
+    internal void SatiraTiklandi(SonucSatiri? satir, int tik)
+    {
+        SonTikSayisi = tik;
+        if (satir is null || tik % 2 != 0)
+        {
+            _ilkTik = satir;
+            return;
+        }
+
+        var ilk = _ilkTik;
+        _ilkTik = null;
+        if (ilk is not null && ilk.Equals(satir) && satir.Equals(Secili))
+        {
+            SeciliyiAc();
         }
     }
 
@@ -1549,7 +1719,13 @@ internal sealed class AnaPencere : Window
 
     private void SurukleBirak(object sender, MouseEventArgs e)
     {
-        if (e.LeftButton != MouseButtonState.Pressed || _surukleBas is null || Secili is not { } s)
+        if (e.LeftButton != MouseButtonState.Pressed)
+        {
+            _surukleBas = null;
+            return;
+        }
+
+        if (_surukleBas is null || Secili is not { } s)
         {
             return;
         }
@@ -1567,8 +1743,7 @@ internal sealed class AnaPencere : Window
         }
 
         _surukleBas = null;
-        var veri = new DataObject(DataFormats.FileDrop, new[] { s.Yol });
-        DragDrop.DoDragDrop(_liste, veri, DragDropEffects.Copy | DragDropEffects.Link);
+        Surukleyici(s.Yol);
     }
 
     private static T? Ust<T>(DependencyObject o) where T : DependencyObject
@@ -1747,6 +1922,24 @@ internal sealed class AnaPencere : Window
 
     // ------------------------------------------------------------------ dizin durumu
 
+    /// <summary>Kayıtlı dizin okunuyor ya da dizin daha başlatılmadı (pencere açılır açılmaz): "ilk tarama" değil, "dizin açılıyor".</summary>
+    private bool DizinAciliyor => _merkez.Yukleniyor || !_merkez.Basladi;
+
+    /// <summary>
+    /// Sonuçlar yazılırken geçerli olan durum (dizin açılıyor mu, ilk tarama bitti mi) değiştiyse arama yinelenir: "Dizin açılıyor…",
+    /// "… ilk kez taranıyor", "Klasör boyutları disk tarandıktan sonra gösterilir." gibi yazılar, anlattıkları durum bitince ekranda kalmaz.
+    /// </summary>
+    private bool HalDegistiyseAra()
+    {
+        if (_gosterilenHal == (DizinAciliyor, _merkez.Hazir))
+        {
+            return false;
+        }
+
+        Ara(canli: _gosterilenDizin is not null && _gosterilenDizin.Sayi > 0);
+        return true;
+    }
+
     private void DizinDegisti()
     {
         DurumuYaz();
@@ -1755,6 +1948,11 @@ internal sealed class AnaPencere : Window
         {
             // Yeni dizin (tarama bitti ya da kayıt yüklendi): sonuçlar yenisiyle.
             Ara(canli: _gosterilenDizin is not null && _gosterilenDizin.Sayi > 0);
+            return;
+        }
+
+        if (HalDegistiyseAra())
+        {
             return;
         }
 
@@ -1769,6 +1967,15 @@ internal sealed class AnaPencere : Window
     {
         if (WindowState == WindowState.Minimized || _merkez.Dizin.Surum == _gosterilenSurum)
         {
+            return;
+        }
+
+        if (!SonArama.IsCompleted)
+        {
+            // Süren arama (yazılanın araması ya da önceki yenileme) yeniden başlatılmaz: uzun süren bir arama, disk her değiştiğinde
+            // baştan başlıyor, disk sürekli değişirken sonuçlar hiç gelmiyordu. Bitince yeniden bakılır.
+            _canliYenile.Interval = TimeSpan.FromSeconds(0.5);
+            _canliYenile.Start();
             return;
         }
 
@@ -1789,8 +1996,13 @@ internal sealed class AnaPencere : Window
     private void DurumSaati()
     {
         DurumuYaz();
-        // İlk taramada (kayıtlı dizin yokken) bulunanlar arandıkça gösterilir.
-        if (!_merkez.Hazir && _merkez.Taraniyor && _merkez.Dizin.Surum != _gosterilenSurum && (DateTime.UtcNow - _sonCanliYenileme).TotalSeconds >= 2)
+        if (HalDegistiyseAra())
+        {
+            return;
+        }
+
+        // İlk taramada (kayıtlı dizin yokken) bulunanlar arandıkça gösterilir (süren arama yeniden başlatılmaz).
+        if (!_merkez.Hazir && _merkez.Taraniyor && SonArama.IsCompleted && _merkez.Dizin.Surum != _gosterilenSurum && (DateTime.UtcNow - _sonCanliYenileme).TotalSeconds >= 2)
         {
             _sonCanliYenileme = DateTime.UtcNow;
             Ara(canli: true);
@@ -1800,7 +2012,7 @@ internal sealed class AnaPencere : Window
     private void DurumuYaz()
     {
         var d = _merkez.Dizin;
-        if (_merkez.Yukleniyor)
+        if (DizinAciliyor)
         {
             _donen.Visibility = Visibility.Visible;
             _dizinYazi.Text = "Dizin açılıyor…";

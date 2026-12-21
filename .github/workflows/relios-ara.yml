@@ -27,6 +27,9 @@ jobs:
             kisa: win10
     runs-on: ${{ matrix.os }}
     timeout-minutes: 150
+    env:
+      # Burada her denetim yapılabilmelidir: bir denetim "bu makinede yapılamadı" diye atlanırsa koşu yeşil görünmesin, hata sayılsın.
+      RELIOS_ARA_ATLAMA_HATA: '1'
     defaults:
       run:
         shell: pwsh
@@ -55,6 +58,13 @@ jobs:
           $v = (Get-Item 'out/Relios Ara.exe').VersionInfo
           "exe: $($v.ProductName) / $($v.CompanyName) / $($v.FileVersion)"
           if ($v.ProductName -ne 'Relios Ara' -or $v.CompanyName -ne 'Relios') { 'HATA: exe sürüm bilgisi eksik'; exit 1 }
+          # Commit mesajı sürümle başlar ("1.2.1: ..."): exe'nin sürümü de o olmalı (sürüm numarası artırılmadan çıkan exe eskisiyle karışmasın).
+          $konu = (git log -1 --pretty=%s)
+          if ($konu -match '^(\d+\.\d+\.\d+):') {
+            $beklenen = $Matches[1]
+            if ($v.FileVersion -ne "$beklenen.0" -and $v.FileVersion -ne $beklenen) { "HATA: exe sürümü ($($v.FileVersion)) commit mesajındaki sürümle ($beklenen) aynı değil"; exit 1 }
+            "exe sürümü commit mesajındaki sürümle aynı: $beklenen"
+          } else { "Commit mesajı sürümle başlamıyor: sürüm karşılaştırılmadı ($konu)" }
           "SHA-256: $((Get-FileHash 'out/Relios Ara.exe' -Algorithm SHA256).Hash.ToLowerInvariant())"
 
       - name: Exe günlüğe (kullanıcıya verilecek kopya için)

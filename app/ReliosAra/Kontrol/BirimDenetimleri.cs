@@ -18,6 +18,8 @@ internal static class BirimDenetimleri
         SiralamaDenetimi(r);
         KisiselDenetimi(r);
         GezmeVeSistemDenetimi(r);
+        Duzeltmeler121(r);
+        YerineKonanKlasorDenetimi(r);
         KayitDenetimi(r);
         BicimDenetimi(r);
         SuzgecVeKopyaDenetimi(r);
@@ -647,8 +649,15 @@ internal static class BirimDenetimleri
         r.Dogru(!Siralayici.SistemYeri(d, a.No["C:"]) && !Siralayici.SistemYeri(d, relio) && !Siralayici.SistemYeri(d, a.No["C:\\Proje"]) && !Siralayici.SistemYeri(d, -1),
             "sistem yeri: disk kökü, kullanıcı klasörü, proje klasörü değil");
         var ob = new Dictionary<int, bool>();
-        r.Dogru(ic.All(i => Siralayici.Sistem(d, i, ob) == ((d.Bayrak[i] & Dizin.BayrakGizli) != 0)),
-            "sistem yeri olmayan klasörün doğrudan içindekilerde yalnızca gizli işaretliler sistem sayılır");
+        r.Esit(Adlar(ic.Where(i => Siralayici.Sistem(d, i, ob)).OrderBy(i => d.Ad(i), StringComparer.Ordinal)), ".gizli|AppData|gizli-dosya.txt",
+            "sistem yeri olmayan klasörün doğrudan içindekilerde: gizli işaretliler ve kendisi sistem yeri olan klasörler (AppData, noktalı klasör)");
+        // Sistem yeri olan klasörün kendisi de sistem öğesidir: sistem dosyaları gizliyken diskin kökünde "Windows" satırı da gizlenir
+        // (1.2.0'da klasörün içi gizleniyor, kendisi listede kalıyordu).
+        var kokSistem = kok.Where(i => Siralayici.Sistem(d, i, ob)).ToArray();
+        r.Esit(Adlar(kokSistem), "Windows", "sistem: diskin kökünde Windows klasörünün kendisi sistem öğesi (Users ve Proje değil)");
+        r.Dogru(!Siralayici.Sistem(d, a.No["C:"], ob) && !Siralayici.Sistem(d, relio, ob) && !Siralayici.Sistem(d, a.No["C:\\Proje\\Relios"], ob) &&
+                Siralayici.Sistem(d, a.No["C:\\Windows\\System32"], ob),
+            "sistem: disk, kullanıcı ve proje klasörleri sistem öğesi değil; sistem klasörünün alt klasörü öyle");
 
         // Sistem dosyalarını ayırma ve sayma (bütün görünümlerde aynı kural).
         var dosyalar = d.Ara(new Sorgu("", 255, klasorler: false), yok);
@@ -658,7 +667,11 @@ internal static class BirimDenetimleri
         var tek = new[] { a.No["C:\\Proje\\büyük.iso"] };
         r.Dogru(ReferenceEquals(Siralayici.SistemsizSuz(d, tek, out var hic, yok), tek) && hic == 0, "sistem ayırma: ayrılan yoksa liste aynen kalır, sayı 0");
         var ayiklanan = Siralayici.SistemsizSuz(d, ic, out var gizliSayi, yok);
-        r.Dogru(gizliSayi == 1 && Siralayici.Yer(d, ic) - Siralayici.Yer(d, ayiklanan) == 3, "klasörün içi: gizlenen 1 öğe (gizli-dosya.txt), kapladığı yer 3 bayt");
+        r.Dogru(gizliSayi == 3 && Siralayici.Yer(d, ic) - Siralayici.Yer(d, ayiklanan) == 15 && Adlar(Buyukten(ayiklanan)) == "Downloads|gelecek.txt",
+            "klasörün içi: gizlenen 3 öğe (.gizli 7 + AppData 5 + gizli-dosya.txt 3 = 15 bayt), kalan Downloads ve gelecek.txt");
+        var kokAyiklanan = Siralayici.SistemsizSuz(d, kok, out var kokGizli, yok);
+        r.Dogru(kokGizli == 1 && Adlar(Buyukten(kokAyiklanan)) == "Proje|Users" && Siralayici.Yer(d, kok) - Siralayici.Yer(d, kokAyiklanan) == d.Toplam[a.No["C:\\Windows"]],
+            "diskin kökü: sistem dosyaları gizliyken Windows satırı da gizlenir, kapladığı yer sayılır");
 
         // Listenin başından seçme: en büyük dosyalar, sistem dosyaları atlanarak ya da atlanmadan; atlananların sayısı.
         var buyukten = Buyukten(dosyalar);
@@ -699,6 +712,315 @@ internal static class BirimDenetimleri
         d.Sil(indirilenler);
         r.Dogru(Siralayici.Icindekiler(d, indirilenler, bos, yok).Length == 0 && d.Bul("C:\\Users\\relio\\Downloads") < 0 &&
                 !Siralayici.Icindekiler(d, relio, bos, yok).Contains(indirilenler), "klasörün içi: silinen klasör boş, üstünün içinde görünmüyor");
+    }
+
+    /// <summary>
+    /// 1.2.1: kapsamlı incelemede bulunanların denetimleri (sorguda "klasör\*.uzantı", sistem kuralının öbür dalları, listenin başından
+    /// seçmede iptal ve zamansız dosya, gizli işaretinin dizin sürümünü değiştirmesi, yolun baştan kısaltılması, artık geçici kayıt dosyaları,
+    /// çok dosyalı kopya grubu).
+    /// </summary>
+    private static void Duzeltmeler121(Rapor r)
+    {
+        var yok = CancellationToken.None;
+
+        // Sorgu: klasör ipucu + jokerli ad kalıbı ("downloads\*.mp4"; eskiden bütünü yolda aynen aranıyor, hiçbir şey bulunmuyordu).
+        var q = new Sorgu("Downloads\\*.MP4");
+        r.Esit(string.Join("|", q.Yollar) + "/" + Yaz(q.Uzantilar) + "/" + q.Kelimeler.Length, "downloads\\/.mp4/0", "sorgu: klasör\\*.uzantı (klasör ipucu ve uzantı)");
+        q = new Sorgu("projeler\\rapor*2024");
+        r.Esit(string.Join("|", q.Yollar) + "/" + Yaz(q.Kelimeler), "projeler\\/rapor*2024", "sorgu: klasör\\jokerli ad");
+        q = new Sorgu("\"C:\\Program Files\\*.exe\"");
+        r.Esit(string.Join("|", q.Yollar) + "/" + Yaz(q.Uzantilar), "c:\\program files\\/.exe", "sorgu: tırnak içinde boşluklu klasör\\*.uzantı");
+        q = new Sorgu("*\\downloads\\*");
+        r.Esit(string.Join("|", q.Yollar) + "/" + q.Kelimeler.Length + "/" + q.Uzantilar.Length, "\\downloads\\/0/0", "sorgu: *\\klasör\\* eskisi gibi yalnızca klasör ipucu");
+        q = new Sorgu("projeler\\.git");
+        r.Esit(string.Join("|", q.Yollar) + "/" + q.Uzantilar.Length, "projeler\\.git/0", "sorgu: jokersiz klasör\\.ad eskisi gibi klasör ipucu (noktalı klasör aranabilsin)");
+        var a = OrnekAgac();
+        r.Esit(string.Join("|", Ara(a, "downloads\\*.pdf").Select(y => y.Substring(y.LastIndexOf('\\') + 1))), "Fatura Ocak.PDF", "arama: klasör\\*.uzantı yalnızca o klasördeki o uzantılı dosyalar");
+        r.Esit(Ara(a, "downloads\\*.pdf").Length + "/" + Ara(a, "proje\\*.pdf").Length + "/" + Ara(a, "relio\\k?rp*").Length, "1/0/1", "arama: klasör\\kalıp (başka klasörde yok; ? ve * adda)");
+
+        // Sistem kuralının öbür dalları: node_modules (her yerde), diskin kökündeki program klasörleri (yalnızca kökte), klasörün kendisi.
+        var sd = new Dizin(64, 4096);
+        var c = sd.Ekle(-1, "C:", true, 0, 0, 0x10);
+        int K(int ust, string ad, uint oz = 0x10) => sd.Ekle(ust, ad, true, 0, 0, oz);
+        int F(int ust, string ad, long zaman = 1) => sd.Ekle(ust, ad, false, 10, zaman, 0x20);
+        var proje = K(c, "Proje");
+        var nm = K(proje, "node_modules");
+        var nmDosya = F(K(nm, "paket"), "index.js");
+        var kaynak = F(K(proje, "modules"), "x.js");
+        var pf = K(c, "Program Files");
+        var pfDosya = F(K(pf, "Uygulama"), "u.exe");
+        var pd = K(c, "ProgramData");
+        var intel = K(c, "Intel");
+        var perf = F(K(c, "PerfLogs"), "p.log");
+        var belgeIntel = K(K(K(K(c, "Users"), "ali"), "Belgeler"), "Intel");
+        var belgeIntelDosya = F(belgeIntel, "not.txt");
+        var ob = new Dictionary<int, bool>();
+        r.Dogru(Siralayici.Sistem(sd, nmDosya, ob) && Siralayici.Sistem(sd, nm, ob) && !Siralayici.Sistem(sd, kaynak, ob) && !Siralayici.Sistem(sd, proje, ob),
+            "sistem: node_modules'ün içi ve kendisi; yanındaki kaynak klasörü değil");
+        r.Dogru(Siralayici.Sistem(sd, pfDosya, ob) && Siralayici.Sistem(sd, pf, ob) && Siralayici.Sistem(sd, pd, ob) && Siralayici.Sistem(sd, intel, ob) && Siralayici.Sistem(sd, perf, ob),
+            "sistem: diskin kökündeki Program Files, ProgramData, Intel, PerfLogs (içleri ve kendileri)");
+        r.Dogru(!Siralayici.Sistem(sd, belgeIntel, ob) && !Siralayici.Sistem(sd, belgeIntelDosya, ob), "sistem: kullanıcının Belgeler\\Intel klasörü ve içi sistem değil (yalnızca kökteki)");
+
+        // Listenin başından seçme: zamanı olmayan dosya (zaman kuralı varken) atlanır; uzun listede iptal edilebilir.
+        var zamansiz = F(proje, "zamansız.txt", 0);
+        var zamanli = F(proje, "zamanlı.txt", Agac.T0);
+        var ikisi = new[] { zamansiz, zamanli };
+        r.Dogru(Siralayici.Ilkler(sd, ikisi, 10, true, zamanKurali: true, out _).SequenceEqual(new[] { zamanli }) &&
+                Siralayici.Ilkler(sd, ikisi, 10, true, zamanKurali: false, out _).Length == 2, "listenin başı: zamanı olmayan dosya zaman kuralıyla atlanır, kuralsız kalır");
+        var cok = new Dizin(1 << 14, 1 << 18);
+        var ck = cok.Ekle(cok.Ekle(-1, "C:", true, 0, 0, 0x10), "Windows", true, 0, 0, 0x10);
+        var liste = Enumerable.Range(0, 9000).Select(i => cok.Ekle(ck, "d" + i.ToString(CultureInfo.InvariantCulture), false, 1, 1, 0x20)).ToArray();
+        using (var iptal = new CancellationTokenSource())
+        {
+            iptal.Cancel();
+            var kesildi = false;
+            try
+            {
+                Siralayici.Ilkler(cok, liste, 100, sistemDahil: false, zamanKurali: false, out _, iptal.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                kesildi = true;
+            }
+
+            r.Dogru(kesildi, "listenin başı: binlerce sistem dosyası atlanırken iptal edilebiliyor");
+        }
+
+        // Gizli işareti değişince dizinin sürümü de değişir (pencere canlı yenilemeyi sürüme bakarak yapar).
+        var surum = sd.Surum;
+        sd.GizliGuncelle(kaynak, true);
+        r.Dogru(sd.Surum != surum && Siralayici.Sistem(sd, kaynak, new Dictionary<int, bool>()), "gizli işareti: değişince dizinin sürümü değişiyor");
+
+        // Yol satırı: sığmayan yol baştan kısalır (bulunulan klasörün adı görünür kalır). Ölçü burada karakter sayısı.
+        double Olc(string s) => s.Length;
+        const string Uzun = "C:\\Users\\relio\\Documents\\Proje\\Relios";
+        r.Esit(Bicim.YolKisalt(Uzun, 100, Olc), Uzun, "yol kısaltma: sığan yol aynen");
+        r.Esit(Bicim.YolKisalt(Uzun, Uzun.Length, Olc), Uzun, "yol kısaltma: tam sığan yol aynen");
+        r.Esit(Bicim.YolKisalt(Uzun, 25, Olc), "…\\Documents\\Proje\\Relios", "yol kısaltma: baştan klasör klasör atılır, sığan en uzun kuyruk");
+        r.Esit(Bicim.YolKisalt(Uzun, 20, Olc), "…\\Proje\\Relios", "yol kısaltma: daha dar");
+        r.Esit(Bicim.YolKisalt(Uzun, 3, Olc), "…\\Relios", "yol kısaltma: hiçbiri sığmazsa yalnızca son klasör");
+        r.Dogru(Bicim.YolKisalt("C:\\", 1, Olc) == "C:\\" && Bicim.YolKisalt("ad", 1, Olc) == "ad" && Bicim.YolKisalt("", 5, Olc) == "" && Bicim.YolKisalt(Uzun, 0, Olc) == Uzun,
+            "yol kısaltma: disk kökü, bölüsüz ad, boş yol ve ölçülemeyen genişlik aynen");
+
+        var klasor = Path.Combine(Path.GetTempPath(), "relios-ara-birim121-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+        Directory.CreateDirectory(klasor);
+        try
+        {
+            // Yarıda kalmış kayıtlardan artan geçici dosyalar silinir; kaydın kendisine ve öbür dosyalara dokunulmaz.
+            var kayit = Path.Combine(klasor, "dizin.bin");
+            foreach (var ad in new[] { "dizin.bin", "dizin.bin.0123abcd.yeni", "dizin.bin.ffffffff.yeni", "dizin.bin.eski", "baska.yeni", "gunluk.txt" })
+            {
+                File.WriteAllText(Path.Combine(klasor, ad), "x");
+            }
+
+            var silinen = Kayit.ArtiklariSil(kayit);
+            r.Esit(silinen + ": " + string.Join("|", Directory.GetFiles(klasor).Select(Path.GetFileName).OrderBy(x => x, StringComparer.Ordinal)),
+                "2: baska.yeni|dizin.bin|dizin.bin.eski|gunluk.txt", "kayıt: yarıda kalmış kayıtların geçici dosyaları silinir, öbür dosyalar kalır");
+            r.Esit(Kayit.ArtiklariSil(Path.Combine(klasor, "olmayan klasör", "dizin.bin")), 0, "kayıt: klasör yoksa temizlik hata vermez");
+
+            // Çok dosyalı kopya grubu (512'den çok dosya: parça 64 KB'tan küçük): karşılaştırma doğru, açılırken iptal edilebiliyor.
+            var kopyalar = Path.Combine(klasor, "kopyalar");
+            Directory.CreateDirectory(kopyalar);
+            var veri = new byte[5000];
+            new Random(3).NextBytes(veri);
+            var yollar = new List<string>();
+            for (var i = 0; i < 600; i++)
+            {
+                var yol = Path.Combine(kopyalar, i.ToString("000", CultureInfo.InvariantCulture) + ".bin");
+                if (i == 417)
+                {
+                    veri[4999] ^= 1;
+                }
+
+                File.WriteAllBytes(yol, veri);
+                if (i == 417)
+                {
+                    veri[4999] ^= 1;
+                }
+
+                yollar.Add(yol);
+            }
+
+            var sinif = Kopyalar.Karsilastir(yollar, null, yok);
+            r.Dogru(sinif.Length == 600 && sinif.Count(x => x == sinif[0]) == 599 && sinif[417] != sinif[0] && sinif.All(x => x >= 0),
+                "kopyalar: 600 dosyalık grupta karşılaştırma (599'u aynı, biri son baytında farklı)");
+            r.Esit(Kopyalar.Yazi(sinif), "içerikleri farklı (aynı olanlar: 599 dosya).", "kopyalar: 600 dosyalık grubun yazısı");
+            using var iptal2 = new CancellationTokenSource();
+            iptal2.Cancel();
+            var kesildi2 = false;
+            try
+            {
+                Kopyalar.Karsilastir(yollar, null, iptal2.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                kesildi2 = true;
+            }
+
+            r.Dogru(kesildi2, "kopyalar: dosyalar açılırken iptal edilebiliyor");
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(klasor, true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+    }
+
+    /// <summary>
+    /// Canlı güncelleme (Windows'un listesi yerine verilen listeyle): bir klasörün yerine aynı adla başka bir şey konması. (1) Klasör
+    /// bağlantıya (junction) dönüşür: dizindeki öğe "bağlantı" olur, içi listelenmez (eskiden gerçek klasör sayılmaya devam ediyor, içi
+    /// listelenince bağlantının gösterdiği yerin, başka bir diskin de, dosyaları dizine giriyordu). (2) Bağlantı gerçek klasöre dönüşür:
+    /// içi taranır. (3) Klasörün adı değiştirilip yerine aynı adla yenisi konur (bildirim yalnızca üst klasör için gelir): eski içindekiler
+    /// yeni klasörün altında kalmaz. (4) Sırada zaten olan klasör iki kez listelenmez.
+    /// </summary>
+    private static void YerineKonanKlasorDenetimi(Rapor r)
+    {
+        var onceki = Tarayici.ListeleYerine;
+        var dunya = new Dictionary<string, Oge[]>(StringComparer.OrdinalIgnoreCase);
+        var listelenen = new List<string>();
+        Tarayici.ListeleYerine = (yol, hedef) =>
+        {
+            var k = yol.TrimEnd('\\');
+            listelenen.Add(k);
+            if (!dunya.TryGetValue(k, out var l))
+            {
+                return false;
+            }
+
+            hedef.AddRange(l);
+            return true;
+        };
+        try
+        {
+            var liste = new List<Oge>();
+            HashSet<string> Sira(params string[] y) => new(y, StringComparer.OrdinalIgnoreCase);
+            bool Baglanti(Dizin d, string yol) => d.Bul(yol) is var i && i >= 0 && (d.Bayrak[i] & Dizin.BayrakBaglanti) != 0;
+
+            // (1) Klasör → bağlantı. Sırada hem üst klasör hem klasörün kendisi var (içindekiler silinirken ikisi de bildirilir).
+            var d1 = new Dizin(64, 4096);
+            var c1 = d1.Ekle(-1, "C:", true, 0, 0, 0x10);
+            var oyun = d1.Ekle(c1, "Oyun", true, 0, 5, 0x10);
+            d1.Ekle(oyun, "eski.dat", false, 100, 1, 0x20);
+            d1.Ekle(d1.Ekle(oyun, "alt", true, 0, 5, 0x10), "derin.dat", false, 50, 1, 0x20);
+            dunya["C:"] = new[] { new Oge("Oyun", 0x410, 0, 9) };
+            dunya["C:\\Oyun"] = new[] { new Oge("baska-disk.dat", 0x20, 999, 2) };
+            var sira1 = Sira("C:\\", "C:\\Oyun");
+            Merkez.KlasoruYenile(d1, "C:\\", liste, sira1);
+            Merkez.KlasoruYenile(d1, "C:\\Oyun", liste, sira1);
+            d1.ToplamlariHesapla();
+            r.Dogru(Baglanti(d1, "C:\\Oyun") && d1.Bul("C:\\Oyun\\baska-disk.dat") < 0 && d1.Bul("C:\\Oyun\\eski.dat") < 0 && d1.Bul("C:\\Oyun\\alt\\derin.dat") < 0 &&
+                    d1.Toplam[d1.Bul("C:\\Oyun")] == 0 && d1.Ara(new Sorgu(".dat"), CancellationToken.None).Length == 0,
+                "canlı: bağlantıya dönüşen klasör bağlantı olarak işaretlendi, içi (gösterdiği yerin dosyaları) dizine girmedi, eski içindekiler çıktı");
+
+            // (2) Bağlantı → gerçek klasör: içi taranır.
+            dunya["C:"] = new[] { new Oge("Oyun", 0x10, 0, 11) };
+            dunya["C:\\Oyun"] = new[] { new Oge("yeni.dat", 0x20, 7, 3) };
+            Merkez.KlasoruYenile(d1, "C:\\", liste, Sira("C:\\"));
+            r.Dogru(!Baglanti(d1, "C:\\Oyun") && d1.Bul("C:\\Oyun\\yeni.dat") >= 0, "canlı: gerçek klasöre dönüşen bağlantının içi tarandı");
+
+            // (3) Adı değiştirilip yerine aynı adla yenisi konan klasör: yalnızca üst klasör sırada.
+            var d3 = new Dizin(64, 4096);
+            var p = d3.Ekle(d3.Ekle(-1, "C:", true, 0, 0, 0x10), "P", true, 0, 5, 0x10);
+            var eskiA = d3.Ekle(p, "A", true, 0, 5, 0x10);
+            d3.Ekle(d3.Ekle(eskiA, "cache", true, 0, 5, 0x10), "f1.bin", false, 3000, 1, 0x20);
+            d3.Ekle(eskiA, "a.txt", false, 10, 1, 0x20);
+            dunya.Clear();
+            dunya["C:\\P"] = new[] { new Oge("A", 0x10, 0, 7), new Oge("B", 0x10, 0, 5) };
+            dunya["C:\\P\\A"] = new[] { new Oge("cache", 0x10, 0, 8) };
+            dunya["C:\\P\\A\\cache"] = Array.Empty<Oge>();
+            dunya["C:\\P\\B"] = new[] { new Oge("cache", 0x10, 0, 5), new Oge("a.txt", 0x20, 10, 1) };
+            dunya["C:\\P\\B\\cache"] = new[] { new Oge("f1.bin", 0x20, 3000, 1) };
+            Merkez.KlasoruYenile(d3, "C:\\P", liste, Sira("C:\\P"));
+            d3.ToplamlariHesapla();
+            var f1 = d3.Ara(new Sorgu("f1.bin"), CancellationToken.None).Select(i => d3.Yol(i)).ToArray();
+            r.Esit(string.Join("|", f1), "C:\\P\\B\\cache\\f1.bin", "canlı: adı değiştirilip yerine yenisi konan klasörde eski dosya yalnızca yeni adlı klasörde (iki yerde görünmüyor)");
+            r.Dogru(d3.Bul("C:\\P\\A\\a.txt") < 0 && d3.Bul("C:\\P\\B\\a.txt") >= 0 && d3.Bul("C:\\P\\A\\cache") >= 0 && d3.Toplam[d3.Bul("C:\\P\\A")] == 0 &&
+                    d3.Toplam[d3.Bul("C:\\P\\B")] == 3010,
+                "canlı: yerine konan klasörün toplamı 0, eski içindekiler yeni adlı klasörde (3.010 bayt)");
+
+            // (4) Değişen alt klasör sırada zaten varsa üst klasör yenilenirken ayrıca listelenmez (iki kez iş yapılmaz).
+            dunya["C:\\P"] = new[] { new Oge("A", 0x10, 0, 20), new Oge("B", 0x10, 0, 5) };
+            listelenen.Clear();
+            var sira4 = Sira("C:\\P", "C:\\P\\A");
+            Merkez.KlasoruYenile(d3, "C:\\P", liste, sira4);
+            r.Esit(string.Join("|", listelenen), "C:\\P", "canlı: değişen alt klasör sıradaysa üst klasörle birlikte ikinci kez listelenmez");
+            listelenen.Clear();
+            Merkez.KlasoruYenile(d3, "C:\\P", liste, sira4);
+            r.Esit(string.Join("|", listelenen), "C:\\P", "canlı: zamanı değişmeyen klasörün içine bakılmaz");
+        }
+        finally
+        {
+            Tarayici.ListeleYerine = onceki;
+        }
+    }
+
+    /// <summary>
+    /// Denetim taraması (elde tam bir dizin varken) beklenmedik bir hatayla yarıda kalırsa: eski dizin yerinde kalır, kayıt yarım dizinle
+    /// ezilmez (eskiden yarım dizin yayımlanıyor, taranamayan kısımdaki dosyalar aramadan sessizce kayboluyordu). Sonraki tarama yine
+    /// çalışır. Ayrıca: açılışta, yarıda kalmış kayıtların geçici dosyaları silinir. Linux deneme programı ve Windows'ta dizin denetimi çağırır.
+    /// </summary>
+    internal static void YarimTaramaHatasi(Rapor r, string? gecici = null)
+    {
+        var kok = Path.Combine(gecici ?? Path.GetTempPath(), "relios-ara-hata-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+        var a = Path.Combine(kok, "a");
+        var kayit = Path.Combine(kok, "kayit", "dizin.bin");
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(a, "alt 1"));
+            Directory.CreateDirectory(Path.Combine(a, "alt 2"));
+            Directory.CreateDirectory(Path.GetDirectoryName(kayit)!);
+            File.WriteAllText(Path.Combine(a, "rahata kök.txt"), "k");
+            File.WriteAllText(Path.Combine(a, "alt 1", "rahata bir.txt"), "1");
+            File.WriteAllText(Path.Combine(a, "alt 2", "rahata iki.txt"), "2");
+            var artik = kayit + ".0a1b2c3d.yeni";
+            File.WriteAllText(artik, "yarıda kalmış kayıt");
+            int Say(Dizin d) => d.Ara(new Sorgu("rahata"), CancellationToken.None).Length;
+
+            var m = new Merkez(new[] { a }) { KayitYolu = kayit };
+            _ = m.Baslat(kayittanYukle: true, kaydet: true);
+            r.Dogru(Bekle(() => m.Hazir && !m.Taraniyor && File.Exists(kayit), 60000) && Say(m.Dizin) == 3, "yarım tarama: ilk tarama tamam (3 dosya), kaydedildi");
+            r.Dogru(!File.Exists(artik), "açılış: yarıda kalmış kaydın geçici dosyası silindi");
+            var tam = m.Dizin;
+            var bitenler = m.BitenTarama;
+
+            // Denetim taraması ikinci klasörde beklenmedik bir hata veriyor.
+            r.BeklenenHatalar.Add("deneme: tarama hatası");
+            var sayac = 0;
+            Tarayici.KlasorBasina = () =>
+            {
+                if (Interlocked.Increment(ref sayac) == 2)
+                {
+                    throw new InvalidOperationException("deneme: tarama hatası");
+                }
+            };
+            m.TaraAsync().Wait(60000);
+            Tarayici.KlasorBasina = null;
+            r.Dogru(sayac >= 2 && ReferenceEquals(m.Dizin, tam) && Say(m.Dizin) == 3 && m.Hazir && !m.Taraniyor && m.BitenTarama == bitenler,
+                "yarım tarama: denetim taraması hatayla yarıda kalınca eski (tam) dizin yerinde kaldı (" + Say(m.Dizin) + " dosya)");
+            r.Dogru(Kayit.Oku(kayit, new[] { a }) is { } okunan && Say(okunan) == 3, "yarım tarama: kayıt yarım dizinle ezilmedi");
+
+            // Sonraki tarama her zamanki gibi biter (yeni dizin).
+            File.WriteAllText(Path.Combine(a, "alt 2", "rahata üç.txt"), "3");
+            m.TaraAsync().Wait(60000);
+            r.Dogru(!ReferenceEquals(m.Dizin, tam) && Say(m.Dizin) == 4 && m.BitenTarama == bitenler + 1, "yarım tarama: sonraki tarama tamamlandı (4 dosya)");
+            m.Dispose();
+        }
+        finally
+        {
+            Tarayici.KlasorBasina = null;
+            try
+            {
+                Directory.Delete(kok, true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
     }
 
     // ------------------------------------------------------------------ kayıt

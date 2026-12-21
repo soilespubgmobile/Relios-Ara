@@ -2,7 +2,8 @@ namespace ReliosAra.Cekirdek;
 
 /// <summary>
 /// Arama sorgusu: kelimelerin hepsi adda geçmeli (sırası önemsiz); tırnak içi aynen ("yıllık rapor"); kelimede "*" araya her şey girebilir
-/// (parçalar sırayla), "?" tek karakter; uzantılardan biri (".jpg .png"); "\" içeren kelime klasör ipucu; tür süzgeci isteğe bağlı.
+/// (parçalar sırayla), "?" tek karakter; uzantılardan biri (".jpg .png"); "\" içeren kelime klasör ipucu ("downloads\*.mp4": klasör ipucu
+/// ve ad kalıbı); tür süzgeci isteğe bağlı.
 /// </summary>
 internal sealed class Sorgu
 {
@@ -15,24 +16,38 @@ internal sealed class Sorgu
         foreach (var (ham, tirnakli) in Parcala(metin))
         {
             var k = Katlama.Kat(ham).Replace('/', '\\');
-            if (k.IndexOf('\\') >= 0)
+            var aynen = tirnakli;
+            var bolu = k.LastIndexOf('\\');
+            if (bolu >= 0)
             {
-                // Klasör ipucu ("downloads\", "projeler\relios"): öğenin tam yolunda geçmeli.
-                while (k.IndexOf("\\\\", StringComparison.Ordinal) >= 0)
+                // Klasör ipucu ("downloads\", "projeler\relios"): öğenin tam yolunda geçmeli. Son "\"den sonrası jokerli bir ad kalıbıysa
+                // ("downloads\*.mp4", "projeler\rapor*") ipucu yalnızca klasör kısmıdır; kalıp her zamanki gibi adda / uzantıda aranır
+                // (eskiden bütünü yolda aynen aranıyor, hiçbir şey bulunmuyordu). Tırnak içindeyse de ("C:\Program Files\*.exe": tırnak
+                // klasör adındaki boşluk içindir; gerçek bir adda "*" ya da "?" olamaz).
+                var kalip = k.Substring(bolu + 1);
+                var kalipli = kalip.IndexOf('*') >= 0 || kalip.IndexOf('?') >= 0;
+                var ipucu = kalipli ? k.Substring(0, bolu + 1) : k;
+                while (ipucu.IndexOf("\\\\", StringComparison.Ordinal) >= 0)
                 {
-                    k = k.Replace("\\\\", "\\");
+                    ipucu = ipucu.Replace("\\\\", "\\");
                 }
 
-                if (k != "\\")
+                if (ipucu != "\\")
                 {
-                    yollar.Add(k.Trim('*'));
+                    yollar.Add(ipucu.Trim('*'));
                 }
 
-                continue;
+                if (!kalipli)
+                {
+                    continue;
+                }
+
+                k = kalip;
+                aynen = false;
             }
 
             // ".pdf" ya da "*.pdf": uzantı (birden çok yazılırsa herhangi biri). "*.*" her şeye uyar: süzgeç değildir.
-            var uzanti = tirnakli ? null : k.StartsWith("*.", StringComparison.Ordinal) ? k.Substring(1) : k.StartsWith(".", StringComparison.Ordinal) ? k : null;
+            var uzanti = aynen ? null : k.StartsWith("*.", StringComparison.Ordinal) ? k.Substring(1) : k.StartsWith(".", StringComparison.Ordinal) ? k : null;
             if (uzanti is not null)
             {
                 var govde = uzanti.Substring(1);

@@ -81,6 +81,8 @@ internal static class Kopyalar
             var acik = new List<int>();
             for (var i = 0; i < n; i++)
             {
+                // Binlerce dosyalık grupta açmak da sürer: seçim değişince beklenmeden bırakılır.
+                iptal.ThrowIfCancellationRequested();
                 try
                 {
                     var yol = Path.DirectorySeparatorChar == '\\' ? Tarayici.UzunYol(yollar[i]) : yollar[i];
@@ -91,7 +93,9 @@ internal static class Kopyalar
                         continue;
                     }
 
-                    akis[i] = new FileStream(yol, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16, FileOptions.SequentialScan);
+                    // Tamponsuz (1): okuma doğrudan aşağıdaki parçaya yapılır. 64 KB'lık tamponla, parça ondan küçük olunca (512'den çok
+                    // dosyalı grup) her dosya ayrıca 64 KB tutuyor, binlerce dosyalık grupta bellek 32 MB sınırını çok aşıyordu.
+                    akis[i] = new FileStream(yol, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1, FileOptions.SequentialScan);
                     acik.Add(i);
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException or System.Security.SecurityException)

@@ -15,6 +15,50 @@ Kullanıcıyla her zaman Türkçe konuş. Kısa ve doğrudan ol. Depo herkese a�
 - **20 Aralık 2026, 05:05: "2 - 3 - 5 YAP AMA SORUNSUZ KUSURSUZ STABİL ÇEVRIMDIŞI OLSUN"** (7 maddelik listeden: sistem dosyaları düğmesi bütün
   görünümlerde, sürüm pencerede, Yer kaplayanlar'da klasörün içine girme; aşağıdaki 06:15 deviri). 4 (çoklu seçim), 6 (Ctrl + C dosyayı da
   kopyalasın), 7 (Geri Dönüşüm Kutusu'na gönder) istenmedi: yapma.
+- **20 Aralık 2026, 10:38: "sorunsuz kusursuz hatasız mı kapsamlı test et titizlikle incele"** (1.2.0 için; aşağıdaki 22 Aralık deviri).
+  21 Aralık 01:09 "tamam dur", 22 Aralık 00:23 "Devam et".
+
+## DEVİR (22 Aralık 2026): Ara 1.2.1, dal `claude/project-thread-cgbonj`; önce bunu, sonra aşağıdaki 06:15'i oku
+Kullanıcı 1.2.0 için kapsamlı test ve titiz inceleme istedi. Yapılan: kodun tamamı yeniden okundu (üç bağımsız okuma + bu oturum), denetimlerin
+kendisi de incelendi (zayıf olanlar güçlendirildi), eksik sınamalar yazıldı. Yanlış dosya açan, veri silen ya da programı çökerten bir hata
+bulunmadı; ağ kodu yok; kapanınca çalışan bir şey yok. Bulunan kusurlar düzeltildi: düzeltme olduğu için 1.2.1 (sürüm kuralı). **main'e ve
+yayına kullanıcı onaylamadan dokunma: 1.1.0 ve 1.2.0 için sorulan onay yanıtsız; 1.2.1 için yeniden sorulacak.**
+
+1. **Alt çubuk iki satır** (`AnaPencere`): üstte solda sonuç sayısı + sistem dosyaları düğmesi (`WrapPanel`: sığmazsa düğme alta iner), sağda
+   dizinin durumu; altta solda işlem düğmeleri + seçili yol, sağda sürüm. Alt satırın yüksekliği sabit (satır seçilince liste kaymaz).
+   Neden: 1.2.0'da hepsi tek satırdaydı; bir satır seçilince işlem düğmeleri kalan yeri daraltıyor, sistem dosyaları düğmesinin "göster /
+   gizle" kısmı kesiliyordu (hesapla: 1024 px genişlikte Ara görünümünde, öntanımlı 1180'de Kopyalar'da uzun özet yazısıyla). 1.2.0'da
+   ÖLÇÜLMEDİ (kod okunarak bulundu); 1.2.1'de pencere denetimi en dar pencerede (860) ölçer.
+2. **Çift tık** (`SatiraTiklandi`): her çift sayılı tık, önceki tık aynı satıra geldiyse çift tıktır. WPF'in kendi çift tık olayı yalnızca
+   tık sayacı 2 iken gelir: aynı yerde art arda hızlı çift tıkta (klasörden klasöre inerken) ikincisi yutuluyordu. İki tık arasında liste
+   yenilendiyse sayılmaz.
+3. **Açılış yazıları:** `Merkez.Basladi`, `DizinAciliyor`, `HalDegistiyseAra`. Kayıtlı dizinle açılışta kayıt okunana kadar "C: diski ilk
+   kez taranıyor…" yazıyordu: şimdi "Dizin açılıyor…". "… disk tarandıktan sonra gösterilir." yazısı tarama bitince kendiliğinden gider.
+4. **Pencere ekranın çalışma alanına sığar** (1.2.0: hep 1180 × 780; GitHub makinesinin ekranı küçük olduğu için orada pencere ekrandan
+   taşıyordu: 1.2.0 günlüğünde içerik 1044 × 780).
+5. **Liste yenilenmeden önce seçim kaldırılır** (`SecimiOnceKaldir`): seçili satır varken liste kutusu eski seçimi yeni listede ararken bütün
+   satırları tek tek oluşturuyor olabilir (çok sonuçta donma). Pencere denetimindeki "Yoklama (önlem olmadan…)" satırı ölçer: rapora ona göre yaz.
+6. **Canlı yenileme süren aramayı yeniden başlatmaz**; sürükleme yalnızca satıra basılınca başlar; yol satırı baştan kısalır
+   (`Bicim.YolKisalt`); 260 karakterden uzun yollu öğe "artık yok" denmeden işlenir (`Kabuk.Var`, `Kabuk.UzunYol`).
+7. **Çekirdek:** sistem klasörünün kendisi de sistem öğesi (`Siralayici.Sistem`: kökte "gizle" denince Windows, Program Files satırları da
+   gider); sorguda `klasör\*.uzantı` (`Sorgu`); bağlantıya dönüşen klasör / yerine yenisi konan klasör (`Merkez.KlasoruYenile`); yarıda
+   kalan denetim taraması eski dizini ezmez (`TaramaYarimKaldi`); `Renamed` bildiriminde hata yakalanır; artık geçici kayıt dosyaları
+   açılışta silinir (`Kayit.ArtiklariSil`); `Kopyalar.Karsilastir` tamponsuz okur, açarken iptal edilebilir.
+8. **Denetimler:** `Rapor.Atlandi` (GitHub'da `RELIOS_ARA_ATLAMA_HATA=1`: atlanan denetim hata sayılır), günlükte beklenmeyen HATA satırı
+   denetimi (`Rapor.BeklenenHatalar`), iş akışında exe sürümü = commit mesajındaki sürüm. Yeni dosya `Kontrol/PencereDenetimiEk.cs`: üçüncü
+   deneme klasörü (zincir, 1100 dosya, 60 klasör, bağlantı, noktalı klasörde kopya, derin yol), ilk tarama yazıları, kök ve "gizle",
+   bağlantı klasörü, ekran dışındaki seçim, "En büyük 1.000 öğe", yol satırı, dar pencere (ekran görüntüsü `13-dar-pencere`), açık klasörde
+   canlı değişiklik, düğmelerin kendi tıklama yolu (`Tikla`), rastgele gezinme (70 adım, tohumlu; her adımda dizinden ayrıca hesaplananla
+   karşılaştırma), bekleyen Enter'ın unutulması, yinelenen tuş, yavaş arama, **gerçek fare** (`SetCursorPos` + `mouse_event`: tık, çift tık
+   zinciri, sürükleme, sağ tık, düğmeler) ve gerçek klavye ekleri (basılı tutulan Enter / Backspace, Ctrl + Enter, Ctrl + C, Ctrl + F, Esc,
+   harf), menü kipi yoklaması; ikinci pencerede kayıtlı açılışın yazıları, dokunulmamış hâlden sistem düğmesi, F5 ile klasörün içindeyken
+   dizin değişimi. Birimde `Duzeltmeler121`, `YerineKonanKlasorDenetimi`, `YarimTaramaHatasi`; dizin denetiminde gerçek diskte klasör ↔
+   bağlantı, yerine konan klasör, uzun yol.
+- Bilerek yapılmayanlar (bilinen): yazıp çok hızlı ↓ sonra Enter bir şey yapmaz (güvenli taraf); büyük / küçük harfe duyarlı klasörde
+  "Build" / "build" aynı turda tek sayılır; boyutlar mantıksal boyut (OneDrive'da yalnızca çevrimiçi dosyalar, hard link'ler tam sayılır);
+  noktayla başlayan kullanıcı klasörleri sistem sayılır (tasarım).
+- Sınanamayanlar: kullanıcının bilgisayarı; %125 / %150 ölçek ve çok monitör; OneDrive; bilgisayar kapanırken kaydın yarıda kalması.
+- Yerelde: tip denetimi geçti; Linux deneme programı hepsi tamam. **Bu commit'in GitHub sonucu GÖRÜLMEDİ** (aşağıya eklenecek).
 
 ## DEVİR (20 Aralık 2026, 06:15): Ara 1.2.0, dal `claude/project-thread-cgbonj`; önce bunu, sonra aşağıdaki 01:40'ı oku
 Kullanıcı 04:25: "VAR MI MANTIKSIZ BİRŞEY ARA DA ?", "FİKRİN VAR MI DAHA İYİ OLMASI İÇİN?". Kod değiştirilmeden 7 maddelik liste verildi:
