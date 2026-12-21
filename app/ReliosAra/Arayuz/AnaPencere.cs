@@ -82,6 +82,8 @@ internal sealed class AnaPencere : Window
     private Point? _surukleBas;
     private long _gosterilenSurum = -1;
     private Dizin? _gosterilenDizin;
+    /// <summary>Son başlatılan aramanın dizini (arama sürüyorsa: sonuçları beklenen dizin).</summary>
+    private Dizin? _arananDizin;
     private TimeSpan _sonAramaSuresi;
     private DateTime _sonCanliYenileme = DateTime.MinValue;
     private int _tarih;
@@ -987,6 +989,7 @@ internal sealed class AnaPencere : Window
         // Liste boşalınca klavye odağı (satırdaysa) satırla birlikte gider: arama kutusuna verilir.
         var odakListede = _liste.IsKeyboardFocusWithin;
         var d = _merkez.Dizin;
+        _arananDizin = d;
         var surum = d.Surum;
         var metin = _kutu.Text.Trim();
         var gorunum = _gorunum;
@@ -1651,8 +1654,9 @@ internal sealed class AnaPencere : Window
     /// Listede fare tıkı (satir: tıklanan satır, yoksa null; tik: Windows'un tık sayacı). Çift tık: aynı satıra art arda iki tık. WPF'in kendi
     /// çift tık olayı yalnızca sayacın ikinci tıkında gelir; fare aynı yerdeyken art arda hızlı tıklarda (klasörden klasöre çift tıklayarak
     /// inerken) sayaç 3, 4… diye sürdüğü için ikinci çift tık yutuluyordu. Burada her çift sayılı tık, bir önceki tık aynı satıra geldiyse
-    /// çift tıktır (Gezgin'deki gibi). Liste iki tık arasında yenilendiyse (o yerdeki satır artık başka bir öğe) çift tık sayılmaz:
-    /// kullanıcının seçmediği bir öğe açılmaz.
+    /// çift tıktır (Gezgin'deki gibi). "Aynı satır": aynı öğe (yoluyla). Liste iki tık arasında yenilenmiş olabilir (disk değişirken
+    /// canlı yenileme 1,5 sn'de bir olur): öğe yerinde duruyorsa çift tık yine sayılır; o yere başka bir öğe geldiyse sayılmaz
+    /// (kullanıcının seçmediği bir öğe açılmaz).
     /// </summary>
     internal void SatiraTiklandi(SonucSatiri? satir, int tik)
     {
@@ -1665,7 +1669,7 @@ internal sealed class AnaPencere : Window
 
         var ilk = _ilkTik;
         _ilkTik = null;
-        if (ilk is not null && ilk.Equals(satir) && satir.Equals(Secili))
+        if (ilk is not null && ilk.KlasorMu == satir.KlasorMu && string.Equals(ilk.Yol, satir.Yol, StringComparison.Ordinal) && satir.Equals(Secili))
         {
             SeciliyiAc();
         }
@@ -1946,6 +1950,19 @@ internal sealed class AnaPencere : Window
         var d = _merkez.Dizin;
         if (!ReferenceEquals(d, _gosterilenDizin))
         {
+            if (ReferenceEquals(d, _arananDizin) && !SonArama.IsCompleted && _gosterilenHal == (DizinAciliyor, _merkez.Hazir))
+            {
+                // Yeni dizinin araması zaten sürüyor: arkadan gelen değişiklik bildirimleri onu yeniden başlatmaz (eskiden her bildirimde
+                // baştan başlıyor, disk sürekli değişirken uzun süren aramanın (kopyalar, yer kaplayanlar) sonuçları gelmiyordu).
+                // Bitince, bu arada olan değişiklikler canlı yenilemeyle yansır.
+                if (!_canliYenile.IsEnabled)
+                {
+                    _canliYenile.Start();
+                }
+
+                return;
+            }
+
             // Yeni dizin (tarama bitti ya da kayıt yüklendi): sonuçlar yenisiyle.
             Ara(canli: _gosterilenDizin is not null && _gosterilenDizin.Sayi > 0);
             return;

@@ -25,6 +25,8 @@ internal sealed class Merkez : IDisposable
     private int _taranan;
     private int _beklenen;
     private bool _yenidenTaranacak;
+    /// <summary>Art arda yarıda kalan denetim taraması sayısı (ilki bir kez yeniden denenir).</summary>
+    private int _yarimTarama;
     private bool _kaydet = true;
     private string? _gunluk;
     private Dizin? _surdurulecek;
@@ -108,10 +110,18 @@ internal sealed class Merkez : IDisposable
             if (kaydet)
             {
                 // Önceki açılışlarda yarıda kalmış kayıtların geçici dosyaları (kayıt sürerken program zorla kapatıldıysa kalır).
-                var artik = Kayit.ArtiklariSil(KayitYolu);
-                if (artik > 0)
+                try
                 {
-                    Gunluk.Yaz("Yarıda kalmış kayıttan artan " + artik.ToString(CultureInfo.InvariantCulture) + " geçici dosya silindi.");
+                    var artik = Kayit.ArtiklariSil(KayitYolu);
+                    if (artik > 0)
+                    {
+                        Gunluk.Yaz("Yarıda kalmış kayıttan artan " + artik.ToString(CultureInfo.InvariantCulture) + " geçici dosya silindi.");
+                    }
+                }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                {
+                    // Temizlik yapılamadıysa açılış yine sürer (kayıt okunur, disk taranır).
+                    Gunluk.Hata("Geçici dosya temizliği", ex);
                 }
             }
 
@@ -317,6 +327,7 @@ internal sealed class Merkez : IDisposable
                 Hazir = true;
                 Taraniyor = false;
                 _ilkTarama = null;
+                _yarimTarama = 0;
                 _sonTaramaSaati.Restart();
             }
 
@@ -371,6 +382,13 @@ internal sealed class Merkez : IDisposable
             _taramadaBekleyen.Clear();
             Taraniyor = false;
             _sonTaramaSaati.Restart();
+            // Tarama, kapalıyken olan değişiklikleri ya da taşan bildirimleri yakalamak içindi: bir kez yeniden denenir (en erken
+            // TaramaAraligi sonra; durum yazısı "birazdan yeniden taranacak" der). Yine olmazsa sürekli yeniden tarama yapılmaz:
+            // Yenile'ye (F5) ya da sonraki açılışa kalır.
+            if (_yarimTarama++ == 0)
+            {
+                Volatile.Write(ref _yenidenTaranacak, true);
+            }
         }
 
         _uyandir.Set();
@@ -484,8 +502,8 @@ internal sealed class Merkez : IDisposable
                     }
                     catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
                     {
+                        // Ad değişikliği aynı klasörün içindedir: aşağıda yeni adın bildirimi o klasörü yeniler, eski ad orada dizinden çıkar.
                         Gunluk.Hata("Değişiklik bildirimi (eski ad okunamadı)", ex);
-                        Volatile.Write(ref _yenidenTaranacak, true);
                     }
 
                     if (eskiYol is not null)

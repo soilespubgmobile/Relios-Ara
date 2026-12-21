@@ -89,10 +89,14 @@ internal static class Kayit
         }
     }
 
+    /// <summary>Bundan yeni geçici dosyaya dokunulmaz (o an kapanan başka bir kopyanın kaydı olabilir).</summary>
+    private static readonly TimeSpan ArtikYasi = TimeSpan.FromMinutes(2);
+
     /// <summary>
     /// Yarıda kalmış kayıtlardan artan geçici dosyaları ("dizin.bin.xxxxxxxx.yeni") siler. Kayıt sürerken program zorla kapatılırsa
     /// (bilgisayar kapatılırken, görev yöneticisinden) geçici dosya kalır ve onu silen olmazdı: her biri onlarca MB, birikirdi. O an
-    /// kaydeden başka bir kopyanın dosyası kilitlidir, silinemez (dokunulmaz). Silinen dosya sayısını döndürür.
+    /// kaydeden başka bir kopyanın dosyası kilitlidir, silinemez (dokunulmaz); son iki dakikada yazılmış dosyaya da dokunulmaz. Silinen
+    /// dosya sayısını döndürür.
     /// </summary>
     public static int ArtiklariSil(string? yol = null)
     {
@@ -110,6 +114,13 @@ internal static class Kayit
             {
                 try
                 {
+                    // Yeni yazılmış dosyaya dokunulmaz: o an kapanan başka bir kopyanın, yerine koymak üzere olduğu kaydı olabilir
+                    // (yazarken kilitlidir; yazıp kapattığı an ile yerine koyduğu an arasında kilitsiz kalır). Sonraki açılışta silinir.
+                    if (DateTime.UtcNow - File.GetLastWriteTimeUtc(f) < ArtikYasi)
+                    {
+                        continue;
+                    }
+
                     File.Delete(f);
                     silinen++;
                 }

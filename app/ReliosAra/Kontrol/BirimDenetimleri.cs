@@ -808,14 +808,20 @@ internal static class BirimDenetimleri
         {
             // Yarıda kalmış kayıtlardan artan geçici dosyalar silinir; kaydın kendisine ve öbür dosyalara dokunulmaz.
             var kayit = Path.Combine(klasor, "dizin.bin");
-            foreach (var ad in new[] { "dizin.bin", "dizin.bin.0123abcd.yeni", "dizin.bin.ffffffff.yeni", "dizin.bin.eski", "baska.yeni", "gunluk.txt" })
+            // Yeni yazılmış geçici dosyaya da dokunulmaz (o an kapanan başka bir kopyanın, yerine koymak üzere olduğu kaydı olabilir).
+            foreach (var ad in new[] { "dizin.bin", "dizin.bin.0123abcd.yeni", "dizin.bin.ffffffff.yeni", "dizin.bin.11112222.yeni", "dizin.bin.eski", "baska.yeni", "gunluk.txt" })
             {
                 File.WriteAllText(Path.Combine(klasor, ad), "x");
             }
 
+            File.SetLastWriteTimeUtc(Path.Combine(klasor, "dizin.bin.0123abcd.yeni"), DateTime.UtcNow.AddDays(-3));
+            File.SetLastWriteTimeUtc(Path.Combine(klasor, "dizin.bin.ffffffff.yeni"), DateTime.UtcNow.AddMinutes(-5));
+            File.SetLastWriteTimeUtc(Path.Combine(klasor, "baska.yeni"), DateTime.UtcNow.AddDays(-3));
+            File.SetLastWriteTimeUtc(Path.Combine(klasor, "dizin.bin.eski"), DateTime.UtcNow.AddDays(-3));
             var silinen = Kayit.ArtiklariSil(kayit);
             r.Esit(silinen + ": " + string.Join("|", Directory.GetFiles(klasor).Select(Path.GetFileName).OrderBy(x => x, StringComparer.Ordinal)),
-                "2: baska.yeni|dizin.bin|dizin.bin.eski|gunluk.txt", "kayıt: yarıda kalmış kayıtların geçici dosyaları silinir, öbür dosyalar kalır");
+                "2: baska.yeni|dizin.bin|dizin.bin.11112222.yeni|dizin.bin.eski|gunluk.txt",
+                "kayıt: yarıda kalmış kayıtların eski geçici dosyaları silinir; yeni yazılmış olana ve öbür dosyalara dokunulmaz");
             r.Esit(Kayit.ArtiklariSil(Path.Combine(klasor, "olmayan klasör", "dizin.bin")), 0, "kayıt: klasör yoksa temizlik hata vermez");
 
             // Çok dosyalı kopya grubu (512'den çok dosya: parça 64 KB'tan küçük): karşılaştırma doğru, açılırken iptal edilebiliyor.
@@ -969,6 +975,7 @@ internal static class BirimDenetimleri
         var kok = Path.Combine(gecici ?? Path.GetTempPath(), "relios-ara-hata-" + Guid.NewGuid().ToString("N").Substring(0, 8));
         var a = Path.Combine(kok, "a");
         var kayit = Path.Combine(kok, "kayit", "dizin.bin");
+        var aralik = Merkez.TaramaAraligi;
         try
         {
             Directory.CreateDirectory(Path.Combine(a, "alt 1"));
@@ -979,8 +986,11 @@ internal static class BirimDenetimleri
             File.WriteAllText(Path.Combine(a, "alt 2", "rahata iki.txt"), "2");
             var artik = kayit + ".0a1b2c3d.yeni";
             File.WriteAllText(artik, "yarıda kalmış kayıt");
+            File.SetLastWriteTimeUtc(artik, DateTime.UtcNow.AddHours(-1));
             int Say(Dizin d) => d.Ara(new Sorgu("rahata"), CancellationToken.None).Length;
 
+            // İşaretlenen yeniden deneme bu denetim sürerken kendiliğinden başlamasın (yukarıdaki karşılaştırmalar yarışmasın).
+            Merkez.TaramaAraligi = TimeSpan.FromHours(1);
             var m = new Merkez(new[] { a }) { KayitYolu = kayit };
             _ = m.Baslat(kayittanYukle: true, kaydet: true);
             r.Dogru(Bekle(() => m.Hazir && !m.Taraniyor && File.Exists(kayit), 60000) && Say(m.Dizin) == 3, "yarım tarama: ilk tarama tamam (3 dosya), kaydedildi");
@@ -1003,6 +1013,22 @@ internal static class BirimDenetimleri
             r.Dogru(sayac >= 2 && ReferenceEquals(m.Dizin, tam) && Say(m.Dizin) == 3 && m.Hazir && !m.Taraniyor && m.BitenTarama == bitenler,
                 "yarım tarama: denetim taraması hatayla yarıda kalınca eski (tam) dizin yerinde kaldı (" + Say(m.Dizin) + " dosya)");
             r.Dogru(Kayit.Oku(kayit, new[] { a }) is { } okunan && Say(okunan) == 3, "yarım tarama: kayıt yarım dizinle ezilmedi");
+            // Yarıda kalan tarama bir kez yeniden denenmek üzere işaretlenir; art arda ikinci kez de yarıda kalırsa bir daha işaretlenmez
+            // (sürekli yeniden tarama yapılmaz).
+            var isaretli = m.GuncellemeBekliyor;
+            sayac = 0;
+            Tarayici.KlasorBasina = () =>
+            {
+                if (Interlocked.Increment(ref sayac) == 2)
+                {
+                    throw new InvalidOperationException("deneme: tarama hatası");
+                }
+            };
+            m.TaraAsync().Wait(60000);
+            Tarayici.KlasorBasina = null;
+            r.Dogru(isaretli && !m.GuncellemeBekliyor && ReferenceEquals(m.Dizin, tam) && !m.Taraniyor,
+                "yarım tarama: bir kez yeniden denenmek üzere işaretlendi; ikinci kez de yarıda kalınca yeniden işaretlenmedi (ilk: " +
+                (isaretli ? "işaretli" : "İŞARETSİZ") + ", ikinci: " + (m.GuncellemeBekliyor ? "İŞARETLİ" : "işaretsiz") + ")");
 
             // Sonraki tarama her zamanki gibi biter (yeni dizin).
             File.WriteAllText(Path.Combine(a, "alt 2", "rahata üç.txt"), "3");
@@ -1013,6 +1039,7 @@ internal static class BirimDenetimleri
         finally
         {
             Tarayici.KlasorBasina = null;
+            Merkez.TaramaAraligi = aralik;
             try
             {
                 Directory.Delete(kok, true);

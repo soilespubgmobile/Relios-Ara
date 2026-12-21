@@ -927,6 +927,90 @@ internal static partial class Denetimler
         return null;
     }
 
+    // ------------------------------------------------------------------ yeni dizin gelirken yavaş arama
+
+    /// <summary>
+    /// Tarama bitip yeni dizin gelince başlayan arama uzun sürüyorsa, arkadan gelen değişiklik bildirimleri onu yeniden başlatmaz (eskiden
+    /// her bildirimde baştan başlıyor, disk sürekli değişirken yeni dizinin sonuçları gelmiyordu). Arama 3 sn sürecek biçimde yavaşlatılır.
+    /// </summary>
+    private static async Task YeniDizindeYavasArama(Rapor r, AnaPencere w, Merkez m, string klasor)
+    {
+        w.GorunumDugmesi(Gorunum.Ara);
+        await Bitsin(w);
+        await YazAsync(w, "radeneme");
+        await Bekle(() => w.Sonuclar.Count >= 8, 20000);
+        await Bitsin(w);
+        var eski = m.Dizin;
+        var baslangiclar = new List<long>();
+        var saat = System.Diagnostics.Stopwatch.StartNew();
+        var dosyalar = new List<string>();
+        try
+        {
+            w.AramaBasinda = () =>
+            {
+                // Yalnızca yeni dizinin aramaları sayılır ve yavaşlatılır.
+                if (ReferenceEquals(m.Dizin, eski))
+                {
+                    return;
+                }
+
+                lock (baslangiclar)
+                {
+                    baslangiclar.Add(saat.ElapsedMilliseconds);
+                }
+
+                Thread.Sleep(3000);
+            };
+            _ = m.TaraAsync();
+            var geldi = await Bekle(() => !ReferenceEquals(m.Dizin, eski), 20 * 60000);
+            var surum = m.Dizin.Surum;
+            for (var i = 0; i < 6; i++)
+            {
+                var yol = Path.Combine(klasor, "rauc yeni dizin " + i.ToString(CultureInfo.InvariantCulture) + ".tmp");
+                File.WriteAllText(yol, "y");
+                dosyalar.Add(yol);
+                await Task.Delay(400);
+            }
+
+            var degisti = m.Dizin.Surum != surum;
+            var gosterildi = await Bekle(() => ReferenceEquals(w.Sonuclar.Dizin, m.Dizin) && w.SonArama.IsCompleted, 30000);
+            long[] anlar;
+            lock (baslangiclar)
+            {
+                anlar = baslangiclar.ToArray();
+            }
+
+            w.AramaBasinda = null;
+            if (!geldi || !degisti)
+            {
+                r.Atlandi("yeni dizin ve yavaş arama denetimi: " + (geldi ? "arama sürerken yapılan disk değişikliği dizine ulaşmadı" : "tarama bitmedi"));
+            }
+            else
+            {
+                r.Dogru(gosterildi && anlar.Length >= 1 && (anlar.Length == 1 || anlar[1] - anlar[0] >= 2900) && w.Sonuclar.Count >= 8,
+                    "yeni dizin: tarama bitince başlayan uzun arama, disk değişirken yeniden başlatılmıyor, sonuçlar yeni dizinle geliyor (arama başlangıçları, ms: " +
+                    string.Join(", ", anlar.Select(a => a.ToString(CultureInfo.InvariantCulture))) + "; " + Bicim.Sayi(w.Sonuclar.Count) + " sonuç)");
+            }
+        }
+        finally
+        {
+            w.AramaBasinda = null;
+            foreach (var yol in dosyalar)
+            {
+                try
+                {
+                    File.Delete(yol);
+                }
+                catch (IOException)
+                {
+                }
+            }
+        }
+
+        await Task.Delay(300);
+        await Bekle(() => !m.Taraniyor && w.SonArama.IsCompleted, 60000);
+    }
+
     // ------------------------------------------------------------------ bekleyen Enter, yinelenen tuş, yavaş arama
 
     /// <summary>Girişte ve çıkışta: arama görünümü, ada göre, tür "Tümü", sistem dosyaları gizli; açma ve klasörde gösterme kayıt tutuyor.</summary>
@@ -1271,7 +1355,8 @@ internal static partial class Denetimler
                     string.Join("|", acilan) + "; bu sırada WPF'in kendi çift tık olayı " + ciftOlay.ToString(CultureInfo.InvariantCulture) + " kez geldi)");
             }
 
-            // Çift tık sayılmayanlar: ikinci tık başka satıra; iki tık arasında liste yenilendi; boş yere çift tık.
+            // İki tık arasında liste yenilenirse (disk değişirken canlı yenileme 1,5 sn'de bir olur): öğe aynı yerde duruyorsa çift tık
+            // yine sayılır; o yere başka bir öğe geldiyse sayılmaz. Ayrıca: ikinci tık başka satıra; boş yere çift tık.
             w.IcineGir(klasor);
             await Bitsin(w);
             await Task.Delay(150);
@@ -1285,6 +1370,8 @@ internal static partial class Denetimler
                 SatiraBas(w, 1, 2);
                 await Task.Delay(80);
                 var baskaSatir = acilan.Count == 0 && AyniYol(w.IcKlasor, klasor);
+
+                // Yenilenen liste, aynı öğe aynı yerde: klasörün içine girilir.
                 w.Liste.SelectedIndex = proje;
                 SatiraBas(w, proje, 1);
                 w.Ara(canli: true);
@@ -1294,12 +1381,35 @@ internal static partial class Denetimler
                 SatiraBas(w, proje, 2);
                 await Bitsin(w);
                 await Task.Delay(80);
-                var yenilendi = acilan.Count == 0 && AyniYol(w.IcKlasor, klasor);
+                var ayniOge = acilan.Count == 0 && AyniYol(w.IcKlasor, Path.Combine(klasor, "radeneme Proje"));
+                w.IcineGir(klasor);
+                await Bitsin(w);
+                await Task.Delay(150);
+
+                // Yenilenen liste, o yerde başka öğe (sıralama değişti): hiçbir şey açılmaz.
+                var ilkAd = Adlar(w).FirstOrDefault() ?? "";
+                w.Liste.SelectedIndex = 0;
+                SatiraBas(w, 0, 1);
+                Tikla(w.SiralamaDugmesi(Siralama.Ad));
+                await Bitsin(w);
+                await Task.Delay(80);
+                var yeniAd = Adlar(w).FirstOrDefault() ?? "";
+                w.Liste.SelectedIndex = 0;
+                SatiraBas(w, 0, 2);
+                await Bitsin(w);
+                await Task.Delay(80);
+                var baskaOge = ilkAd.Length > 0 && yeniAd.Length > 0 && ilkAd != yeniAd && acilan.Count == 0 && AyniYol(w.IcKlasor, klasor);
+                Tikla(w.SiralamaDugmesi(Siralama.Boyut));
+                await Bitsin(w);
+                await Task.Delay(80);
+
                 w.SatiraTiklandi(null, 2);
                 await Task.Delay(50);
-                r.Dogru(baskaSatir && seciliKaldi && yenilendi && acilan.Count == 0 && AyniYol(w.IcKlasor, klasor),
-                    "çift tık sayılmayanlar: ikinci tık başka satıra gelirse, iki tık arasında liste yenilenirse ya da boş yere tıklanırsa hiçbir şey açılmıyor (başka satır: " +
-                    (baskaSatir ? "tamam" : "AÇILDI") + "; yenilenen liste: " + (yenilendi ? "tamam" : "AÇILDI") + ")");
+                r.Dogru(seciliKaldi && ayniOge,
+                    "çift tık: iki tık arasında liste yenilense de öğe aynı yerde duruyorsa çift tık sayılıyor (klasörün içine girildi: " + (ayniOge ? "evet" : "HAYIR") + ")");
+                r.Dogru(baskaSatir && baskaOge && acilan.Count == 0 && AyniYol(w.IcKlasor, klasor),
+                    "çift tık sayılmayanlar: ikinci tık başka satıra gelirse, iki tık arasında o yere başka öğe gelirse ya da boş yere tıklanırsa hiçbir şey açılmıyor (başka satır: " +
+                    (baskaSatir ? "tamam" : "AÇILDI") + "; yere gelen başka öğe: " + (baskaOge ? "tamam" : "AÇILDI ya da sıra değişmedi") + " [" + ilkAd + " → " + yeniAd + "])");
             }
 
             // Basılı tutulan Backspace ve Alt + ↑ (benzetim, "yinelenen" işaretli): bir basamaktan fazla çıkılmaz.

@@ -1448,6 +1448,7 @@ internal static partial class Denetimler
                 w2.Liste.SelectedItem is SonucSatiri f5 && AyniYol(f5.Yol, Path.Combine(klasor, "radeneme Proje")),
             "F5, klasörün içindeyken: disk yeniden taranıp dizin değişince aynı klasör, aynı içindekiler, seçim aynı klasörde (önce " + f5Once + "; sonra " + w2.Sonuclar.Count + " / " +
             w2.SonucMetni + "; seçili " + ((w2.Liste.SelectedItem as SonucSatiri)?.Ad ?? "yok") + "; tarama " + (taramaBasladi ? "başladı" : "BAŞLAMADI") + ")");
+        await Bolum(r, "yeni dizin ve yavaş arama", () => YeniDizindeYavasArama(r, w2, m2, klasor));
         w2.Close();
         m2.Dispose();
 
