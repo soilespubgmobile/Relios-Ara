@@ -94,6 +94,19 @@ jobs:
           Set-Culture en-US
           if ($kod -ne 0) { "HATA: Turkce dil ayariyla birim denetiminde hata (kod $kod)"; exit 1 }
 
+      # GitHub makinelerinde Windows'un uzun yol desteği açık gelir; kullanıcı bilgisayarlarında öntanımlı kapalıdır. Sonraki denetimler
+      # (dizin, pencere, açılış) öntanımlı hâlde çalışsın diye burada kapatılır (yeni başlayan programlar için geçerli; makine geçici).
+      - name: Windows'un öntanımlı ayarı (uzun yol desteği kapalı)
+        if: ${{ !cancelled() && steps.derle.outcome == 'success' }}
+        run: |
+          $yol = 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem'
+          $once = (Get-ItemProperty -Path $yol -Name LongPathsEnabled -ErrorAction SilentlyContinue).LongPathsEnabled
+          "Önce: LongPathsEnabled = $once"
+          Set-ItemProperty -Path $yol -Name LongPathsEnabled -Value 0 -Type DWord
+          $sonra = (Get-ItemProperty -Path $yol -Name LongPathsEnabled).LongPathsEnabled
+          "Sonra: LongPathsEnabled = $sonra"
+          if ($sonra -eq 0) { 'RELIOS_ARA_UZUN_YOL_KAPALI=1' | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8 }
+
       - name: Dizin denetimi (gerçek disk, canlı güncelleme, kayıt, yalnızca Windows'un diski, hız, bellek)
         if: ${{ !cancelled() && steps.derle.outcome == 'success' }}
         run: |

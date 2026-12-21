@@ -281,8 +281,18 @@ internal static class DizinDenetimleri
             // deniyordu); açılamazsa nedeni söylenir. Küçük bir betik açılır (hiçbir şey yapmaz); Gezgin açılmaz.
             var uzunDosya = d.Yol(derin[0]);
             var uzunKlasor = Path.GetDirectoryName(UzunYol(uzunDosya))!.Substring(4);
-            r.Dogru(Arayuz.Kabuk.Var(uzunDosya) && Arayuz.Kabuk.Var(uzunKlasor) && !Arayuz.Kabuk.Var(uzunDosya + ".yok") && !File.Exists(uzunDosya),
-                "uzun yol: öğe var sayılıyor (öneksiz bakınca Windows yok sayıyor), olmayan yok");
+            // Windows'un öntanımlı ayarında (uzun yol desteği kapalı) öneksiz bakınca böyle öğe yok sayılır; destek açıksa (GitHub makineleri
+            // böyle gelir) öneksiz de görülür. İş akışı desteği kapatıp RELIOS_ARA_UZUN_YOL_KAPALI=1 verir: o zaman öntanımlı hâl sınanır.
+            var oneksizGoruluyor = File.Exists(uzunDosya);
+            r.Yaz("Yoklama (uzun yol): Windows bu makinede 260 karakterden uzun yolu öneksiz " +
+                (oneksizGoruluyor ? "de görüyor (uzun yol desteği açık)" : "görmüyor (Windows'un öntanımlı ayarı)"));
+            if (Environment.GetEnvironmentVariable("RELIOS_ARA_UZUN_YOL_KAPALI") == "1")
+            {
+                r.Dogru(!oneksizGoruluyor, "uzun yol: bu koşuda Windows'un öntanımlı ayarı geçerli (öneksiz bakınca uzun yollu öğe yok sayılıyor)");
+            }
+
+            r.Dogru(Arayuz.Kabuk.Var(uzunDosya) && Arayuz.Kabuk.Var(uzunKlasor) && !Arayuz.Kabuk.Var(uzunDosya + ".yok"),
+                "uzun yol: öğe var sayılıyor, olmayan yok");
             var uzunBetik = Path.Combine(uzunKlasor, "bos.cmd");
             File.WriteAllText(UzunYol(uzunBetik), "@exit /b 0\r\n", Encoding.ASCII);
             r.BeklenenHatalar.Add("HATA Açma: ");
