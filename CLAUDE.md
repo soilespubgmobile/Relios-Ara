@@ -58,7 +58,24 @@ yayına kullanıcı onaylamadan dokunma: 1.1.0 ve 1.2.0 için sorulan onay yanı
   "Build" / "build" aynı turda tek sayılır; boyutlar mantıksal boyut (OneDrive'da yalnızca çevrimiçi dosyalar, hard link'ler tam sayılır);
   noktayla başlayan kullanıcı klasörleri sistem sayılır (tasarım).
 - Sınanamayanlar: kullanıcının bilgisayarı; %125 / %150 ölçek ve çok monitör; OneDrive; bilgisayar kapanırken kaydın yarıda kalması.
-- Yerelde: tip denetimi geçti; Linux deneme programı hepsi tamam. **Bu commit'in GitHub sonucu GÖRÜLMEDİ** (aşağıya eklenecek).
+- Yerelde: tip denetimi geçti; Linux deneme programı hepsi tamam.
+- **GitHub koşuları:** b466ab8 (50909266391): pencere 223 / 223 iki Windows'ta (gerçek fare ve klavye hiçbiri atlanmadan), tek hata dizin
+  denetiminde: uzun yol denetimi "Windows öneksiz uzun yolu görmez" varsayıyordu, GitHub makinelerinde uzun yol desteği açık (denetim hatası).
+  77aaa18: denetim makineden bağımsız; iş akışı dizin denetiminden önce `LongPathsEnabled = 0` yapar (Windows'un öntanımlısı) → 50912577374
+  iki Windows'ta yeşil. Sonra kodun bağımsız okumasında (yalnızca okuma) 5 küçük kusur: çift tıkın iki tıkı arasına canlı yenileme girerse
+  yutuluyordu (artık öğenin yoluyla karşılaştırılır), yeni dizinin süren araması her bildirimde yeniden başlıyordu (`_arananDizin`), yarıda
+  kalan denetim taraması yeniden denenmiyordu (bir kez denenir), Renamed'de gereksiz tam tarama, `ArtiklariSil` son 2 dk'da yazılmış dosyaya
+  dokunmaz ve hatası açılışı durdurmaz → **9815e3e: iki koşu (50917461653, 50917553024) dört işin hepsi yeşil**: birim 311 + 311, dizin 86,
+  pencere 225, açılış tamam (pencere 283-391 ms, ilk tarama + kayıt 12-16 sn, bellek 458-485 MB, boşta 20 sn'de 0,4-2,1 sn işlemci).
+  **Kanıtlar:** "Yoklama (önlem olmadan)": seçiliyken yenilemede 135-206 bin satır oluşturuluyor, pencere 219-515 ms bekliyor (seçim yokken
+  12 satır, ~10 ms): 1.2.0'daki donma doğrulandı, 1.2.1'de 13-14 satır. Gerçek farede art arda üç çift tık: Windows'un tık sayaçları 2, 4, 6,
+  WPF'in kendi çift tık olayı yalnızca 1 kez: 1.2.0'daki yutulan çift tık doğrulandı. Pencere 1024 × 720 / 728 (çalışma alanı; ekran 1024 × 768).
+  Ekran görüntüleri (01, 04, 09, 11, 12, 13) bakıldı: iki satırlı alt çubuk düzgün, dar pencerede sistem düğmesi kesilmiyor.
+  Exe 526.336 bayt, SHA-256 `806d6fd7a40f3346a4b68ece2664c562a153254e4f8096b0a349a69c7f53b943`, dosya sürümü 1.2.1.0; kullanıcıya
+  `Relios-Ara-1.2.1.exe` adıyla verildi. **Bekleyen: kullanıcının onayı** (main'e alma + 1.2.1 yayını; 1.1.0 ve 1.2.0 için sorulan onay yanıtsız).
+  Onay gelirse: main bu dalın ucuna ileri sarılır, yayın etiketi `v1.2.1`, hedef `main`, başlık "Relios Ara 1.2.1".
+- Sınanamayanlar (bağımsız okumadan da): yerine konan klasör sezgisi klasörün değişme zamanına dayanır (zamanlar aynıysa boyut / tarih bir
+  sonraki açılış taramasına kadar eski kalabilir; yollar doğru); pencere boyutu birincil ekrana göre sınırlanır (daha küçük ikinci ekran).
 
 ## DEVİR (20 Aralık 2026, 06:15): Ara 1.2.0, dal `claude/project-thread-cgbonj`; önce bunu, sonra aşağıdaki 01:40'ı oku
 Kullanıcı 04:25: "VAR MI MANTIKSIZ BİRŞEY ARA DA ?", "FİKRİN VAR MI DAHA İYİ OLMASI İÇİN?". Kod değiştirilmeden 7 maddelik liste verildi:
