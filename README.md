@@ -16,23 +16,29 @@ Windows'un diski aranır; hangi diskin arandığı ve programın sürümü pence
   - Tırnak içi aynen ve sırayla (`"yıllık rapor"`); `*` araya her şey girebilir (`rapor*2024`), `?` tek karakter (`a?c`).
   - Ters bölü: klasör ipucu, tam yolda geçmeli (`downloads\ .mp4`, `downloads\*.mp4`, `projeler\relios`).
   - Tür: Tümü, Klasör, Video, Resim, Ses, Belge, Arşiv, Program.
-  - Değiştirilme (bugün, bu hafta, bu ay, bu yıl) ve boyut (100 MB+, 1 GB+) seçenekleri.
+  - Değiştirilme (bugün, bu hafta, bu ay, bu yıl) ve boyut (100 MB+, 1 GB+) seçenekleri. Boyut seçeneği dosyalara uygulanır; tür
+    "Klasör" seçiliyse klasörlere (diskte kapladıkları yere göre). Sonuç yoksa açık seçenekler yazar.
 - **Son değişenler:** en son kaydedilen ya da değişen dosyalar.
 - **Yer kaplayanlar:**
   - **Dosyalar:** diskteki en büyük dosyalar.
   - **Klasörler:** klasör klasör gezilir. Bulunduğun klasörün içindekiler (dosyalar ve klasörler birlikte) boyuta göre listelenir;
     altta öğe sayısı ve toplam yazar. İç içe klasörler ayrı satır olmadığı için aynı yer iki kez görünmez. Bir klasöre girmek için
-    çift tıkla ya da Enter; **Üst klasör** (Alt + ↑; liste seçiliyken Backspace) bir üste çıkar. Yazınca o klasörün altındakiler süzülür
-    (süzgeç yazılıyken Backspace önce onu siler).
-- **Kopyalar:** aynı ad ve boyuttaki dosyalar, fazladan kapladıkları yere göre. Birini seçince grubun içerikleri okunup karşılaştırılır
-  (bulutta olan dosyalar indirilmesin diye okunmaz).
+    çift tıkla ya da Enter; **Üst klasör** (Alt + ↑; Backspace: liste seçiliyken ya da klasöre girdikten sonra hiçbir şey yazılmamış
+    boş arama kutusunda) bir üste çıkar. Yazınca o klasörün altındakiler süzülür (süzgeç yazılıyken Backspace önce onu siler).
+- **Kopyalar:** aynı ad ve boyuttaki dosyalar, büyükten küçüğe (aynı boyutta fazladan kapladıkları yere göre). Birini seçince grubun
+  içerikleri okunup karşılaştırılır (bulutta olan dosyalar indirilmesin diye okunmaz); sonuç her satırın adının yanında yazar ("aynı
+  içerik", "farklı içerik"; birden çok aynı takım varsa "aynı içerik A", "aynı içerik B").
 - **Sistem dosyaları** (Windows'un ve programların kendi dosyaları: diskin kökündeki Windows, Program Files…; AppData, gizli dosyalar,
-  noktayla başlayan klasörler): alttaki "göster / gizle" düğmesi dört görünümde de aynıdır. Ara, Son değişenler ve Kopyalar'da baştan
+  noktayla başlayan klasörler): her görünümün altında "göster / gizle" düğmesi var. Ara, Son değişenler ve Kopyalar'da baştan
   gizlidirler (sayılabildiğinde kaç tane gizlendiği yazar: Ara'da her zaman; Kopyalar'da ve dolu listelerde yalnızca "gizli" yazar);
-  Yer kaplayanlar'da baştan gösterilirler (yer hesabı eksik kalmasın). Düğmeye basınca seçimin bütün görünümlerde geçerli olur
-  (program kapanana kadar). Klasörlerde gezerken gizli işaretli öğeler ve sistem klasörlerinin kendisi (kökteki Windows, Program Files;
-  AppData, noktayla başlayan klasörler) ayrılır; kaç öğenin gizlendiği ve kapladıkları yer düğmede yazar. Bir sistem klasörünün içine
-  kendin girersen içindekiler gizlenmez.
+  Yer kaplayanlar'da baştan gösterilirler (yer hesabı eksik kalmasın). Düğmeye basınca seçim yalnızca o görünümde değişir (program
+  kapanana kadar). Klasörlerde gezerken gizli işaretli öğeler ve sistem klasörlerinin kendisi (kökteki Windows, Program Files;
+  AppData, noktayla başlayan klasörler) ayrılır; kaç öğenin gizlendiği ve kapladıkları yer düğmede, gizlenenlerle birlikte toplam
+  altta yazar. Bir sistem klasörünün içine kendin girersen içindekiler gizlenmez.
+- **OneDrive'ın yalnızca bulutta duran dosyaları** ("çevrimiçi" dosyalar) adlarının yanında "bulutta" diye işaretlenir. Diskte yer
+  kaplamadıkları için klasör boyutlarına katılmazlar ve en büyük dosyalar listesinde yer almazlar.
+- İlk tarama sürerken Son değişenler ve en büyük dosyalar listesi eksiktir; altta bunu yazar. Program açılırken disk denetlenirken
+  kaydedilen dosyalar hemen bulunur.
 - Sütun başlığına tıklayınca sıralama: ad, klasör, boyut, değiştirilme.
 - Seçili öğe: **Aç** (Enter, çift tık), **Klasörünü aç** (Ctrl + Enter; Gezgin'de seçili olarak), **Yolu kopyala** (Ctrl + C),
   sağ tık menüsü, başka bir programa sürükleyip bırakma.

@@ -383,6 +383,8 @@ internal static partial class Denetimler
 
         // Üçüncü deneme klasörü: gezinme, büyük klasör, iç içe zincir, bağlantı, kopya + sistem (öbür iki klasörün toplamları değişmesin).
         var uc = UcuncuKlasor(Path.Combine(belgeler, "Relios Ara Uc " + ek));
+        // 1.2.2 denemeleri (kopyaların boyut sırası, yalnızca bulutta duran dosya): ayrı klasörde.
+        var dort = DortDeneme.Kur(Path.Combine(belgeler, "Relios Ara 122 " + ek));
         r.Yaz("Üçüncü deneme klasörü: " + (uc.BaglantiVar ? "bağlantı (junction) oluşturuldu" : "bağlantı OLUŞTURULAMADI") + "; en derin klasörün yolu " +
               uc.Derin.Length.ToString(CultureInfo.InvariantCulture) + " karakter");
 
@@ -571,7 +573,8 @@ internal static partial class Denetimler
                 var sayi = yd.Sayi;
                 for (var i = 0; i < sayi; i++)
                 {
-                    if (!yd.Klasor(i) && !yd.Silindi(i) && yd.Boyut[i] > enKucuk && !listede.Contains(i))
+                    // Yalnızca bulutta duran dosya diskte yer kaplamaz: listede olmaması doğru (1.2.2).
+                    if (!yd.Klasor(i) && !yd.Silindi(i) && (yd.Bayrak[i] & Dizin.BayrakBulut) == 0 && yd.Boyut[i] > enKucuk && !listede.Contains(i))
                     {
                         return false;
                     }
@@ -684,8 +687,8 @@ internal static partial class Denetimler
         var ilkTik = Tikla(w.SistemDugmesi);
         await Bitsin(w);
         r.Dogru(ilkTik && w.Sonuclar.Count == 5 && !Adlar(w).Contains("ragizli dosya.bin") && !Adlar(w).Contains(".gizli") && Adlar(w).FirstOrDefault() == "a" &&
-                w.SonucMetni == "5 öğe · toplam " + Bicim.Boyut(9_001_236),
-            "klasörün içi: düğmeye tıklanıp sistem dosyaları gizlenince gizli dosya ve noktalı klasör listede yok, toplam azaldı (" + w.SonucMetni + ")");
+                w.SonucMetni == "5 öğe · toplam " + Bicim.Boyut(9_001_236) + " · gizlenenlerle " + Bicim.Boyut(11_001_237),
+            "klasörün içi: düğmeye tıklanıp sistem dosyaları gizlenince gizli dosya ve noktalı klasör listede yok, toplam azaldı, gizlenenlerle toplam da yazıyor (klasörün dışarıdan görünen boyutu) (" + w.SonucMetni + ")");
         r.Esit(w.SistemMetni, "2 sistem öğesi gizli (" + Bicim.Boyut(2_000_001) + ") · göster", "klasörün içi: gizlenen öğe sayısı ve kapladığı yer düğmede");
         await YazAsync(w, "ra");
         r.Dogru(w.Sonuclar.Count == 6 && w.SistemMetni == "2 sistem öğesi gizli · göster",
@@ -701,17 +704,29 @@ internal static partial class Denetimler
         await YazAsync(w, "rasistem");
         r.Dogru(w.Sonuclar.Count == 0 && w.SistemMetni == "1 sistem dosyası gizli · göster" && w.BosMetni.Contains("1 sistem dosyası gizli"),
             "yer kaplayanlar (dosyalar): sistem dosyaları gizlenince ayrılıyor (\"" + w.SistemMetni + "\")");
-        // Seçim bütün görünümlerde geçerli: burada "göster" denince son değişenlerde de gösterilir.
+        // Seçim yalnızca kendi görünümünde geçerli (1.2.2; önceden bütün görünümlere geçiyordu): burada "göster" denince son değişenler
+        // kendi öntanımlısında (gizli) kalır; orada ayrıca seçilir; yer kaplayanlara dönünce oradaki seçim duruyor.
         w.SistemDosyalari(true);
         await Bitsin(w);
         r.Esit(string.Join("|", Adlar(w)), "rasistem dosya.txt", "yer kaplayanlar (dosyalar): istenince gösteriliyor");
         w.GorunumDugmesi(Gorunum.SonDegisenler);
         await Bitsin(w);
-        r.Dogru(string.Join("|", Adlar(w)) == "rasistem dosya.txt" && w.SistemMetni == "sistem dosyaları gösteriliyor · gizle",
-            "sistem: seçim bütün görünümlerde geçerli (son değişenlerde de gösteriliyor: " + string.Join("|", Adlar(w)) + ")");
+        r.Dogru(w.Sonuclar.Count == 0 && w.SistemMetni == "1 sistem dosyası gizli · göster",
+            "sistem: seçim yalnızca kendi görünümünde geçerli (yer kaplayanlarda gösterilen, son değişenlerde öntanımlısı gibi gizli: \"" + w.SistemMetni + "\")");
+        var sdTik = Tikla(w.SistemDugmesi);
+        await Bitsin(w);
+        r.Dogru(sdTik && string.Join("|", Adlar(w)) == "rasistem dosya.txt" && w.SistemMetni == "sistem dosyaları gösteriliyor · gizle",
+            "son değişenler: düğmeye tıklayınca gösteriliyor (" + string.Join("|", Adlar(w)) + ")");
         w.SistemDosyalari(false);
         await Bitsin(w);
         r.Dogru(w.Sonuclar.Count == 0 && w.SistemMetni == "1 sistem dosyası gizli · göster", "son değişenler: yeniden gizlenince çıkmıyor (\"" + w.SistemMetni + "\")");
+        w.GorunumDugmesi(Gorunum.YerKaplayanlar);
+        await Bitsin(w);
+        r.Dogru(string.Join("|", Adlar(w)) == "rasistem dosya.txt" && w.SistemMetni == "sistem dosyaları gösteriliyor · gizle",
+            "sistem: son değişenlerde gizlemek yer kaplayanlardaki seçimi değiştirmiyor (" + string.Join("|", Adlar(w)) + "; \"" + w.SistemMetni + "\")");
+        // Sonraki denetimler yer kaplayanlarda sistem dosyaları gizliyken yazıldı.
+        w.SistemDosyalari(false);
+        await Bitsin(w);
 
         // İçindeyken silinen klasör: "artık yok" yazar, üst klasöre dönülebilir.
         var silinecek = Path.Combine(ekKlasor, "rasilinecek klasör");
@@ -859,6 +874,10 @@ internal static partial class Denetimler
         await w.KopyaKarsilastirma;
         r.Dogru(await Bekle(() => w.KopyaMetni.EndsWith("içerikleri farklı (aynı olanlar: 2 dosya).", StringComparison.Ordinal), 30000),
             "kopyalar: içerik karşılaştırması (" + w.KopyaMetni + ")");
+        // 13 (1.2.2): hangi dosyaların aynı olduğu satırlarda yazar (a ve b aynı, c farklı).
+        string KopyaNotlari() => string.Join("|", Enumerable.Range(0, w.Sonuclar.Count).Select(i => w.Sonuclar.Satir(i)).Select(s => Path.GetFileName(Path.GetDirectoryName(s.Yol)) + ":" + s.NotMetni));
+        await Bekle(() => KopyaNotlari() == "a:aynı içerik|b:aynı içerik|c:farklı içerik", 5000);
+        r.Esit(KopyaNotlari(), "a:aynı içerik|b:aynı içerik|c:farklı içerik", "kopyalar: karşılaştırma sonucu satırlarda (hangileri aynı)");
         Resim(r, w, ekran, "11-kopyalar");
 
         // Kopyalarda sistem dosyaları: gizliyken, kopyalardan biri sistem yerindeyse (noktalı klasör) grup oluşmaz; düğme sayı yazmadan
@@ -885,7 +904,9 @@ internal static partial class Denetimler
         await Bitsin(w);
         await YazAsync(w, "radeneme canlı");
         r.Esit(w.Sonuclar.Count, 0, "canlı: başta yok");
-        r.Esit(w.BosMetni, "Sonuç yok.\nYalnızca " + disk + " diski aranır (Windows'un kurulu olduğu disk).", "sonuç yok yazısı: yalnızca bu diskin arandığını da söylüyor");
+        // (Arkada denetim taraması sürüyorsa yazıya bir satır daha eklenir: başı aynı.)
+        r.Dogru(w.BosMetni.StartsWith("Sonuç yok.\nYalnızca " + disk + " diski aranır (Windows'un kurulu olduğu disk).", StringComparison.Ordinal),
+            "sonuç yok yazısı: yalnızca bu diskin arandığını da söylüyor (" + w.BosMetni.Replace("\n", " ") + ")");
         Resim(r, w, ekran, "08-sonuc-yok");
         File.WriteAllText(Path.Combine(klasor, "radeneme canlı dosya.txt"), "canlı");
         r.Dogru(await Bekle(() => w.Sonuclar.Count == 1, 15000), "canlı: yeni dosya sonuçlara kendiliğinden geldi");
@@ -1164,11 +1185,15 @@ internal static partial class Denetimler
             r.Dogru(w.Liste.SelectedIndex == 5 && OdakliSatir(w) == 5, "klavye: üst klasöre çıktıktan sonra ok tuşu gezinmeyi sürdürüyor (seçili " +
                                                                            w.Liste.SelectedIndex.ToString(CultureInfo.InvariantCulture) + ", odak " + OdakYeri(w) + ")");
 
-            // Arama kutusundayken Backspace yazıyı siler, klasör değişmez; Alt + ↑ arama kutusundan da üst klasöre çıkar.
+            // Arama kutusuna yazılıp silindiyse (süzgeci silerken kutu boşaldı) Backspace klasörü değiştirmez; Alt + ↑ arama kutusundan da üst
+            // klasöre çıkar. (Kutuya yazılmadıysa boş kutuda Backspace de üst klasöre çıkar: 1.2.2, aşağıdaki "Backspace boş kutuda" denetimi.)
             w.AramaKutusu.Focus();
+            w.AramaKutusu.Text = "x";
+            w.AramaKutusu.Text = "";
+            await Bitsin(w);
             Tus(w, Key.Back);
             await Task.Delay(100);
-            r.Dogru(AyniYol(w.IcKlasor, klasor), "klavye: arama kutusundayken Backspace klasörü değiştirmiyor (" + w.YolMetni + ")");
+            r.Dogru(AyniYol(w.IcKlasor, klasor), "klavye: süzgeci silerken boşalan arama kutusunda Backspace klasörü değiştirmiyor (" + w.YolMetni + ")");
             if (AltTus(w, Key.Up))
             {
                 await Bitsin(w);
@@ -1296,6 +1321,7 @@ internal static partial class Denetimler
         await YazAsync(w, "");
         w.Acici = Kabuk.Ac;
         w.KlasordeGosterici = Kabuk.KlasordeGoster;
+        await Bolum(r, "1.2.2: kullanıcı gözüyle bulunan kusurlar", () => Duzeltmeler122(r, w, m, klasor, uc, dort));
 
         // Windows'un yasakladığı karakterli ad (ör. Linux'ta NTFS diske yazılmış "a|b.txt"; Windows'ta oluşturulamadığı için dizine doğrudan
         // eklenir): sonuç satırı hata vermeden gösterilir (eskiden simgesi alınırken .NET Framework hata veriyordu, liste çizilemiyordu),
@@ -1409,7 +1435,7 @@ internal static partial class Denetimler
         r.Dogru(w2.DizinMetni.EndsWith("güncel", StringComparison.Ordinal), "denetim bitince durum: " + w2.DizinMetni);
 
         // Yeni pencerede (hiç seçim yapılmamışken) sistem dosyaları düğmesi: arama görünümünün öntanımlısı "gizli" olduğu için ilk tık gösterir;
-        // seçim öbür görünümlerde de geçerli olur.
+        // seçim yalnızca arama görünümünde geçerli (son değişenler kendi öntanımlısında, gizli kalır), aramaya dönünce duruyor.
         await YazAsync(w2, "rasistem");
         var yeniOnce = w2.Sonuclar.Count + " / " + w2.SistemMetni;
         var yeniTik = Tikla(w2.SistemDugmesi);
@@ -1417,9 +1443,13 @@ internal static partial class Denetimler
         var yeniSonra = string.Join("|", Adlar(w2)) + " / " + w2.SistemMetni;
         w2.GorunumDugmesi(Gorunum.SonDegisenler);
         await Bitsin(w2);
+        var sdHali = w2.Sonuclar.Count + " / " + w2.SistemMetni;
+        w2.GorunumDugmesi(Gorunum.Ara);
+        await Bitsin(w2);
         r.Dogru(yeniTik && yeniOnce == "0 / 1 sistem dosyası gizli · göster" && yeniSonra == "rasistem dosya.txt / " + SistemGosteriliyor &&
-                string.Join("|", Adlar(w2)) == "rasistem dosya.txt" && w2.SistemMetni == SistemGosteriliyor,
-            "yeni pencere: sistem dosyaları düğmesine ilk tık arama görünümünde gösteriyor, seçim öbür görünümde de geçerli (" + yeniOnce + " → " + yeniSonra + ")");
+                sdHali == "0 / 1 sistem dosyası gizli · göster" && string.Join("|", Adlar(w2)) == "rasistem dosya.txt" && w2.SistemMetni == SistemGosteriliyor,
+            "yeni pencere: sistem dosyaları düğmesine ilk tık arama görünümünde gösteriyor; son değişenler gizli kalıyor, aramaya dönünce seçim duruyor (" + yeniOnce + " → " + yeniSonra +
+            "; son değişenler: " + sdHali + ")");
         yeniTik = Tikla(w2.SistemDugmesi);
         await Bitsin(w2);
         r.Dogru(yeniTik && w2.Sonuclar.Count == 0 && w2.SistemMetni == "1 sistem dosyası gizli · göster", "yeni pencere: yeniden tıklanınca gizleniyor (\"" + w2.SistemMetni + "\")");
@@ -1428,6 +1458,12 @@ internal static partial class Denetimler
         // içindekiler ve seçim aynıdır.
         w2.GorunumDugmesi(Gorunum.YerKaplayanlar);
         await Bitsin(w2);
+        // 4 (1.2.2): aramada sistem dosyaları gösterilip yeniden gizlendi; yer kaplayanlar kendi öntanımlısında (gösteriliyor) kalır.
+        w2.BoyutTuruSec(true);
+        await Bitsin(w2);
+        await YazAsync(w2, "");
+        r.Dogru(w2.SistemMetni == SistemGosteriliyor && !w2.SonucMetni.Contains("gizlenenlerle"),
+            "sistem: aramada \"gizle\" denmesi yer kaplayanları değiştirmiyor (orada öntanımlısı gibi gösteriliyor; \"" + w2.SistemMetni + "\"; " + w2.SonucMetni + ")");
         w2.BoyutTuruSec(true);
         await Bitsin(w2);
         await YazAsync(w2, "");
@@ -1449,10 +1485,13 @@ internal static partial class Denetimler
             "F5, klasörün içindeyken: disk yeniden taranıp dizin değişince aynı klasör, aynı içindekiler, seçim aynı klasörde (önce " + f5Once + "; sonra " + w2.Sonuclar.Count + " / " +
             w2.SonucMetni + "; seçili " + ((w2.Liste.SelectedItem as SonucSatiri)?.Ad ?? "yok") + "; tarama " + (taramaBasladi ? "başladı" : "BAŞLAMADI") + ")");
         await Bolum(r, "yeni dizin ve yavaş arama", () => YeniDizindeYavasArama(r, w2, m2, klasor));
+        await Bolum(r, "1.2.2: bulut dosyası kayıt ve taramadan sonra", () => BulutKayittan(r, m2, dort));
+        await Bolum(r, "1.2.2: denetim sürerken değişiklikler", () => DenetimSirasinda(r, w2, m2, dort));
         w2.Close();
         m2.Dispose();
 
         UcuncuKlasoruSil(uc);
+        dort.Sil();
         foreach (var k in new[] { klasor, ekKlasor })
         {
             try

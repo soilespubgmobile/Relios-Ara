@@ -89,10 +89,15 @@ internal sealed class AnaPencere : Window
     private int _tarih;
     private int _boyutSiniri;
     /// <summary>
-    /// Sistem dosyaları için kullanıcının seçimi (düğmeye basınca; bütün görünümlerde geçerli, program kapanana kadar). Seçilmediyse (null)
-    /// her görünüm kendi öntanımlısındadır: yer kaplayanlarda gösterilir (yer hesabı eksik kalmasın), öbürlerinde gizlidir.
+    /// Sistem dosyaları için kullanıcının seçimi, görünüm başına (düğmeye basınca; yalnızca o görünümde geçerli, program kapanana kadar).
+    /// Seçilmemiş görünüm kendi öntanımlısındadır: yer kaplayanlarda gösterilir (yer hesabı eksik kalmasın), öbürlerinde gizlidir.
+    /// Eskiden seçim bütün görünümlere geçiyordu: aramada "göster" denince son değişenler ve kopyalar Windows'un dosyalarıyla doluyor,
+    /// ardından "gizle" denince yer kaplayanlardaki toplamlar da eksik görünüyordu; öntanımlılara ancak program kapanınca dönülüyordu.
     /// </summary>
-    private bool? _sistemSecimi;
+    private readonly Dictionary<Gorunum, bool> _sistemSecimi = new();
+
+    /// <summary>Klasörlerde gezerken arama kutusu, son klasör değişiminden beri boş ve hiç yazılmadı (Backspace orada da üst klasöre çıkar).</summary>
+    private bool _kutuBosKaldi = true;
 
     /// <summary>Gizlenen sistem dosyası sayısı; -1: sayılmadı (gizli olabilir).</summary>
     private int _gizliSistem;
@@ -114,11 +119,15 @@ internal sealed class AnaPencere : Window
 
     /// <summary>Son aramanın yapıldığı andaki durum (dizin açılıyor mu, hazır mı): değişince yazılar yeniden yazılır.</summary>
     private (bool Aciliyor, bool Hazir) _gosterilenHal;
+    private bool _gosterilenDenetim;
 
     /// <summary>Son basılan tuş, işlenen Alt + ↑ idi: ardından Alt bırakılınca pencere Windows'un menü kipine girmez (bkz. PencereIletisi).</summary>
     private bool _altYukariIslendi;
     private List<int[]> _gruplar = new();
     private Dictionary<int, int> _grupNo = new();
+
+    /// <summary>Gösterilen kopya gruplarının bilinen karşılaştırma sonuçları (grup sırası → dosya başına sınıf; null: bilinmiyor).</summary>
+    private readonly Dictionary<int, int[]?> _grupSinifi = new();
     private CancellationTokenSource? _karsilastirmaIptal;
     private string? _karsilastirilan;
     private string? _seciliGrup;
@@ -180,6 +189,11 @@ internal sealed class AnaPencere : Window
         {
             _ipucu.Visibility = _kutu.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
             _temizle.Visibility = _kutu.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+            if (_kutu.Text.Length > 0)
+            {
+                _kutuBosKaldi = false;
+            }
+
             // Yazılanın sonuçları gelene kadar listede eski sonuçlar durur (bkz. EnterBas); yeni yazı, bekleyen Enter'ı da bırakır.
             _aramaBekliyor = true;
             _bekleyenEnter = 0;
@@ -534,6 +548,7 @@ internal sealed class AnaPencere : Window
             CanliYenile();
         };
         _merkez.Degisti += () => Dispatcher.BeginInvoke(new Action(DizinDegisti));
+        _sonuclar.NotVerici = KopyaNotu;
         SourceInitialized += (_, _) => System.Windows.Interop.HwndSource.FromHwnd(new System.Windows.Interop.WindowInteropHelper(this).Handle)?.AddHook(PencereIletisi);
         PreviewKeyDown += TusaBasildi;
         PreviewTextInput += (_, e) =>
@@ -656,16 +671,16 @@ internal sealed class AnaPencere : Window
     /// <summary>Kopyalarda seçili grubun içerik karşılaştırması.</summary>
     internal string KopyaMetni => _gorunum == Gorunum.Kopyalar ? _secimYazi.Text : "";
 
-    /// <summary>Windows'un ve programların kendi dosyaları gösterilsin mi (düğmenin yaptığı: bütün görünümlerde geçerli).</summary>
+    /// <summary>Windows'un ve programların kendi dosyaları gösterilsin mi (düğmenin yaptığı: yalnızca şimdiki görünümde geçerli).</summary>
     internal void SistemDosyalari(bool goster)
     {
-        _sistemSecimi = goster;
+        _sistemSecimi[_gorunum] = goster;
         _bekleyenEnter = 0;
         Ara();
     }
 
-    /// <summary>Bu görünümde sistem dosyaları gösteriliyor mu: kullanıcının seçimi; seçmediyse yalnızca yer kaplayanlarda.</summary>
-    private bool SistemGosteriliyor(Gorunum g) => _sistemSecimi ?? g == Gorunum.YerKaplayanlar;
+    /// <summary>Bu görünümde sistem dosyaları gösteriliyor mu: kullanıcının bu görünümdeki seçimi; seçmediyse yalnızca yer kaplayanlarda.</summary>
+    private bool SistemGosteriliyor(Gorunum g) => _sistemSecimi.TryGetValue(g, out var s) ? s : g == Gorunum.YerKaplayanlar;
 
     /// <summary>Sağ alttaki sürüm yazısı.</summary>
     internal TextBlock SurumYazisi => _surumYazi;
@@ -847,6 +862,8 @@ internal sealed class AnaPencere : Window
             _kutu.Clear();
         }
 
+        _kutuBosKaldi = true;
+
         _secilecekYol = secilecek;
         _bekleyenEnter = 0;
         GezginiYaz();
@@ -1007,6 +1024,7 @@ internal sealed class AnaPencere : Window
         // (bkz. HalDegistiyseAra) arama yinelenir.
         var aciliyor = DizinAciliyor;
         _gosterilenHal = (aciliyor, !ilkTarama);
+        _gosterilenDenetim = Denetleniyor;
         if (gorunum == Gorunum.Ara && new Sorgu(metin, tur).Bos && tur == 255 && tarih == 0 && boyutSiniri == 0)
         {
             _sonuclar.Ayarla(d, Array.Empty<int>());
@@ -1108,7 +1126,10 @@ internal sealed class AnaPencere : Window
             }
             else if (gorunum == Gorunum.YerKaplayanlar)
             {
-                // En büyük dosyalar (sistem dosyaları, gizlenmeleri istendiyse, atlanarak).
+                // En büyük dosyalar (sistem dosyaları, gizlenmeleri istendiyse, atlanarak). Yalnızca bulutta duran dosyalar (OneDrive
+                // "çevrimiçi" dosyaları) diskte yer kaplamaz: listelenmez.
+                var bayrak = d.Bayrak;
+                sonuc = Array.FindAll(sonuc, i => (bayrak[i] & Dizin.BayrakBulut) == 0);
                 sonuc = Siralayici.Ilkler(d, Siralayici.Sirala(d, sonuc, Siralama.Boyut, true, cts.Token), SinirliListe, sistemGoster, zamanKurali: false, out gizli, cts.Token);
                 if (siralama != Siralama.Boyut || !azalan)
                 {
@@ -1170,6 +1191,7 @@ internal sealed class AnaPencere : Window
                 _gizliSistem = t.Result.Gizli;
                 _gizliBoyut = t.Result.GizliBoyut;
                 _gruplar = t.Result.Gruplar;
+                _grupSinifi.Clear();
                 _grupNo = new Dictionary<int, int>();
                 for (var g = 0; g < _gruplar.Count; g++)
                 {
@@ -1205,10 +1227,12 @@ internal sealed class AnaPencere : Window
                     _liste.ScrollIntoView(_sonuclar.Satir(0));
                 }
 
+                // İlk tarama sürerken listeler eksiktir (bulunanlar arandıkça gelir): yazı bunu söyler.
+                var eksik = ilkTarama ? " · tarama sürüyor, liste eksik" : "";
                 SonucuYaz(gorunum switch
                 {
-                    Gorunum.Ara => Bicim.Sayi(sonuc.Length) + " sonuç · " + saat.Elapsed.TotalSeconds.ToString("0.00", Tr) + " sn",
-                    Gorunum.SonDegisenler => "En son değişen " + Bicim.Sayi(sonuc.Length) + " dosya",
+                    Gorunum.Ara => Bicim.Sayi(sonuc.Length) + " sonuç · " + saat.Elapsed.TotalSeconds.ToString("0.00", Tr) + " sn" + eksik,
+                    Gorunum.SonDegisenler => "En son değişen " + Bicim.Sayi(sonuc.Length) + " dosya" + eksik,
                     Gorunum.Kopyalar => Bicim.Sayi(t.Result.GrupSayisi) + " kopya grubu · fazladan " + Bicim.Boyut(t.Result.Fazla) +
                                         (_gruplar.Count < t.Result.GrupSayisi
                                             ? (siralama == Siralama.Boyut && azalan ? " · en büyük " : " · ilk ") + Bicim.Sayi(_gruplar.Count) + " grup gösteriliyor"
@@ -1216,9 +1240,11 @@ internal sealed class AnaPencere : Window
                     _ when gezgin => t.Result.Hal == KlasorHali.Yok
                         ? ""
                         : t.Result.Toplam >= 0
-                            ? Bicim.Sayi(sonuc.Length) + " öğe · toplam " + Bicim.Boyut(t.Result.Toplam)
+                            ? Bicim.Sayi(sonuc.Length) + " öğe · toplam " + Bicim.Boyut(t.Result.Toplam) +
+                              // Sistem öğeleri gizliyse toplam onlarsız: gizlenenlerle birlikte (klasörün dışarıdan görünen boyutu) da yazılır.
+                              (t.Result.GizliBoyut > 0 ? " · gizlenenlerle " + Bicim.Boyut(t.Result.Toplam + t.Result.GizliBoyut) : "")
                             : (t.Result.Kirpildi ? "En büyük " : "") + Bicim.Sayi(sonuc.Length) + " öğe",
-                    _ => "En büyük " + Bicim.Sayi(sonuc.Length) + " dosya",
+                    _ => "En büyük " + Bicim.Sayi(sonuc.Length) + " dosya" + eksik,
                 });
                 if (sonuc.Length == 0)
                 {
@@ -1321,10 +1347,51 @@ internal sealed class AnaPencere : Window
         _merkez.Diskler.Count == 1 ? _merkez.Diskler[0] + " diski" : buyuk ? "Diskler" : "diskler";
 
     /// <summary>Sonuç yokken: yalnızca Windows'un kurulu olduğu diskin arandığı da yazar (dosya başka bir diskteyse neden çıkmadığı anlaşılsın).</summary>
-    private string SonucYokYazisi() =>
-        _merkez.Diskler.Count == 1
+    private string SonucYokYazisi()
+    {
+        var yazi = _merkez.Diskler.Count == 1
             ? "Sonuç yok.\nYalnızca " + _merkez.Diskler[0] + " diski aranır (Windows'un kurulu olduğu disk)."
             : "Sonuç yok.";
+        if (_gorunum == Gorunum.Ara && SecenekYazisi() is { Length: > 0 } secenekler)
+        {
+            // Açık seçenekler (tür, tarih, boyut) sonuçları daraltıyor olabilir: yazılır.
+            yazi += "\nAçık seçenekler: " + secenekler + ".";
+            if (_tur == Turler.Klasor && _boyutSiniri != 0 && !_merkez.Hazir)
+            {
+                yazi += "\nKlasör boyutları disk tarandıktan sonra hesaplanır.";
+            }
+        }
+
+        if (Denetleniyor)
+        {
+            // Açılıştaki (ya da F5'teki) denetim sürüyor: program kapalıyken eklenen dosyalar dizine denetim bitince girer.
+            yazi += "\nDisk şu an denetleniyor: program kapalıyken eklenen dosyalar denetim bitince kendiliğinden çıkar.";
+        }
+
+        return yazi;
+    }
+
+    /// <summary>Arama görünümünde açık seçenekler ("Klasör · Bu hafta · 1 GB+"); yoksa boş.</summary>
+    private string SecenekYazisi()
+    {
+        var parcalar = new List<string>();
+        if (_tur != 255)
+        {
+            parcalar.Add(Turler.Ad(_tur));
+        }
+
+        if (_tarih is >= 1 and <= 4)
+        {
+            parcalar.Add(new[] { "", "Bugün", "Bu hafta", "Bu ay", "Bu yıl" }[_tarih]);
+        }
+
+        if (_boyutSiniri is 1 or 2)
+        {
+            parcalar.Add(_boyutSiniri == 1 ? "100 MB+" : "1 GB+");
+        }
+
+        return string.Join(" · ", parcalar);
+    }
 
     /// <summary>Klasörlerde gezerken liste boşsa: klasör boş, bağlantı ya da süzgece uyan yok.</summary>
     private string KlasorBosYazisi(KlasorHali hal, bool suzgecYok, bool kokte) =>
@@ -1447,7 +1514,8 @@ internal sealed class AnaPencere : Window
             }
         }
 
-        var sirali = Siralayici.Sirala(d, aday, Siralama.Boyut, true, iptal);
+        // Diskte kaplanan yere göre (yalnızca bulutta duran dosya 0 sayılır: "Yer kaplayanlar").
+        var sirali = Siralayici.Sirala(d, aday, Siralama.Boyut, true, iptal, kaplanan: true);
         var kirpildi = false;
         if (!q.Bos && sirali.Length > SinirliListe)
         {
@@ -1458,14 +1526,16 @@ internal sealed class AnaPencere : Window
         var toplam = q.Bos ? Siralayici.Yer(d, sirali) : -1;
         if (siralama != Siralama.Boyut || !azalan)
         {
-            sirali = Siralayici.Sirala(d, sirali, siralama, azalan, iptal);
+            sirali = Siralayici.Sirala(d, sirali, siralama, azalan, iptal, kaplanan: true);
         }
 
         return new AramaSonucu(sirali, gizli) { Hal = hal, GizliBoyut = gizliBoyut, Toplam = toplam, Kirpildi = kirpildi };
     }
 
     /// <summary>
-    /// Kopya grupları: seçilen sütuna göre sıralı (öntanımlı: fazladan kapladıkları yer, büyükten), grubun dosyaları klasörlerine göre.
+    /// Kopya grupları: seçilen sütuna göre sıralı (öntanımlı: dosya boyutu, büyükten; boyutu aynı olanlar fazladan kapladıkları yere göre),
+    /// grubun dosyaları klasörlerine göre. Eskiden "Boyut" sütunu gruplar fazladan kapladıkları yere göre sıralıyordu: sütunda yazan boyut
+    /// sırasız görünüyordu.
     /// Gruplar bölünmeden en çok <see cref="SinirliListe"/> satır.
     /// </summary>
     private static AramaSonucu KopyalariHazirla(Dizin d, int[] aday, Siralama siralama, bool azalan, int gizli, CancellationToken iptal)
@@ -1477,7 +1547,7 @@ internal sealed class AnaPencere : Window
             Siralama.Ad => gruplar.OrderBy(g => d.KatAd(g[0]), StringComparer.Ordinal),
             Siralama.Klasor => gruplar.OrderBy(g => g.Select(i => Katlama.Kat(d.Yol(d.Ust[i]))).OrderBy(y => y, StringComparer.Ordinal).First(), StringComparer.Ordinal),
             Siralama.Tarih => gruplar.OrderBy(g => g.Max(i => d.Zaman[i])),
-            _ => (IEnumerable<int[]>)gruplar.OrderBy(Fazla),
+            _ => (IEnumerable<int[]>)gruplar.OrderBy(g => d.Boyut[g[0]]).ThenBy(Fazla),
         }).ToList();
         if (azalan)
         {
@@ -1516,7 +1586,7 @@ internal sealed class AnaPencere : Window
     }
 
     /// <summary>
-    /// Sistem dosyaları düğmesi (bütün görünümlerde aynı): gösteriliyorsa "… gösteriliyor · gizle"; gizliyse kaç tanesinin gizlendiği
+    /// Sistem dosyaları düğmesi (her görünümde o görünümün seçimi): gösteriliyorsa "… gösteriliyor · gizle"; gizliyse kaç tanesinin gizlendiği
     /// (sayılmadıysa yalnızca "gizli"), klasörün içindekilerde kapladıkları yer de. Gizlenen yoksa düğme görünmez.
     /// </summary>
     private void SistemDugmesiniYaz(Gorunum g, bool gezgin)
@@ -1546,7 +1616,7 @@ internal sealed class AnaPencere : Window
 
         var grup = _gruplar[g];
         var yollar = grup.Select(i => d.Yol(i)).ToArray();
-        var anahtar = string.Join("\n", yollar) + "\n" + string.Join(",", grup.Select(i => d.Boyut[i].ToString(CultureInfo.InvariantCulture) + "@" + d.Zaman[i].ToString(CultureInfo.InvariantCulture)));
+        var anahtar = GrupAnahtari(d, grup, yollar);
         var bas = "Seçili grup, " + Bicim.Sayi(grup.Length) + " dosya: ";
         _seciliGrup = anahtar;
         if (_karsilastirmalar.TryGetValue(anahtar, out var bilinen))
@@ -1602,11 +1672,68 @@ internal sealed class AnaPencere : Window
             }
 
             _karsilastirmalar[anahtar] = t.Result;
+            // Grubun satırlarına sonucu yaz ("aynı içerik A", "farklı içerik"…): hangi dosyaların aynı olduğu görünsün.
+            _grupSinifi.Clear();
+            _sonuclar.NotlariYenile();
             if (_seciliGrup == anahtar)
             {
                 KopyaYazisi(bas + Kopyalar.Yazi(t.Result));
             }
         }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.FromCurrentSynchronizationContext());
+    }
+
+    /// <summary>Kopya grubunun karşılaştırma önbelleğindeki anahtarı: dosyaların yolları, boyutları ve değişme zamanları.</summary>
+    private static string GrupAnahtari(Dizin d, int[] grup, string[]? yollar = null) =>
+        string.Join("\n", yollar ?? grup.Select(i => d.Yol(i)).ToArray()) + "\n" +
+        string.Join(",", grup.Select(i => d.Boyut[i].ToString(CultureInfo.InvariantCulture) + "@" + d.Zaman[i].ToString(CultureInfo.InvariantCulture)));
+
+    /// <summary>
+    /// Kopyalarda, içerikleri karşılaştırılmış grubun satırına not: "aynı içerik" (birden çok aynı takım varsa "aynı içerik A", "B"…),
+    /// "farklı içerik", "bulutta, karşılaştırılmadı", "okunamadı". Eskiden yalnızca alttaki yazı "aynı olanlar: 2 dosya" diyordu: hangileri
+    /// olduğu görünmüyordu. Karşılaştırılmamış grupta ve öbür görünümlerde null.
+    /// </summary>
+    private string? KopyaNotu(int i)
+    {
+        if (_gorunum != Gorunum.Kopyalar || !_grupNo.TryGetValue(i, out var g) || g >= _gruplar.Count || _sonuclar.Dizin is not { } d)
+        {
+            return null;
+        }
+
+        var grup = _gruplar[g];
+        if (!_grupSinifi.TryGetValue(g, out var sinif))
+        {
+            sinif = _karsilastirmalar.TryGetValue(GrupAnahtari(d, grup), out var s) && s.Length == grup.Length ? s : null;
+            _grupSinifi[g] = sinif;
+        }
+
+        var yer = Array.IndexOf(grup, i);
+        return sinif is null || yer < 0 ? null : KopyaNotu(sinif, yer);
+    }
+
+    /// <summary>Karşılaştırma sonucundan bir dosyanın notu (denetimler de kullanır).</summary>
+    internal static string KopyaNotu(int[] sinif, int yer)
+    {
+        var c = sinif[yer];
+        if (c == Kopyalar.Bulutta)
+        {
+            return "bulutta, karşılaştırılmadı";
+        }
+
+        if (c < 0)
+        {
+            return "okunamadı";
+        }
+
+        // Birden çok dosyası olan sınıflar (aynı içerik takımları), gruptaki ilk görünüş sırasıyla A, B, C…
+        var takimlar = sinif.Where(x => x >= 0).GroupBy(x => x).Where(x => x.Count() > 1).Select(x => x.Key)
+            .OrderBy(x => Array.IndexOf(sinif, x)).ToList();
+        var t = takimlar.IndexOf(c);
+        if (t < 0)
+        {
+            return "farklı içerik";
+        }
+
+        return takimlar.Count == 1 ? "aynı içerik" : "aynı içerik " + (t < 26 ? ((char)('A' + t)).ToString() : (t + 1).ToString(CultureInfo.InvariantCulture));
     }
 
     /// <summary>Kopyalarda seçili satırın altına (yolun yerine) grubun karşılaştırması; ipucunda yol ve yazının tamamı.</summary>
@@ -1784,7 +1911,9 @@ internal sealed class AnaPencere : Window
 
         switch (e.Key)
         {
-            case Key.Back when KlasorGezgini && !_kutu.IsKeyboardFocusWithin:
+            // Arama kutusu boşsa ve klasör değiştiğinden beri kutuya yazılmadıysa (arama kutusundan Enter ile klasöre girilince odak kutuda
+            // kalır) Backspace orada da üst klasöre çıkar; yazılan süzgeci silerken boşalan kutuda üst klasöre çıkılmaz.
+            case Key.Back when KlasorGezgini && (!_kutu.IsKeyboardFocusWithin || (_kutu.Text.Length == 0 && _kutuBosKaldi)):
                 if (_kutu.Text.Length > 0)
                 {
                     // Yazılı süzgeç varken, yazmak gibi: son harf silinir, odak arama kutusuna geçer (süzgeç birden kaybolmasın).
@@ -1933,6 +2062,9 @@ internal sealed class AnaPencere : Window
     /// Sonuçlar yazılırken geçerli olan durum (dizin açılıyor mu, ilk tarama bitti mi) değiştiyse arama yinelenir: "Dizin açılıyor…",
     /// "… ilk kez taranıyor", "Klasör boyutları disk tarandıktan sonra gösterilir." gibi yazılar, anlattıkları durum bitince ekranda kalmaz.
     /// </summary>
+    /// <summary>Elde tam dizin varken disk denetleniyor (açılışta, F5'te): o sırada program kapalıyken eklenenler henüz dizinde değil.</summary>
+    private bool Denetleniyor => _merkez.Hazir && _merkez.Taraniyor;
+
     private bool HalDegistiyseAra()
     {
         if (_gosterilenHal == (DizinAciliyor, _merkez.Hazir))
@@ -2015,6 +2147,14 @@ internal sealed class AnaPencere : Window
         DurumuYaz();
         if (HalDegistiyseAra())
         {
+            return;
+        }
+
+        // Liste boşken denetim taraması başladı ya da bitti: "Sonuç yok" yazısındaki "Disk şu an denetleniyor" satırı güncellensin
+        // (denetim yeni dizinsiz biterse, ör. yarıda kalırsa, yazı yoksa ekranda kalırdı).
+        if (_gosterilenDenetim != Denetleniyor && _sonuclar.Count == 0 && SonArama.IsCompleted && _gosterilenDizin is not null)
+        {
+            Ara(canli: true);
             return;
         }
 

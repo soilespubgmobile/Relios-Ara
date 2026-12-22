@@ -19,6 +19,7 @@ internal static class BirimDenetimleri
         KisiselDenetimi(r);
         GezmeVeSistemDenetimi(r);
         Duzeltmeler121(r);
+        Duzeltmeler122(r);
         YerineKonanKlasorDenetimi(r);
         KayitDenetimi(r);
         BicimDenetimi(r);
@@ -970,6 +971,167 @@ internal static class BirimDenetimleri
     /// ezilmez (eskiden yarım dizin yayımlanıyor, taranamayan kısımdaki dosyalar aramadan sessizce kayboluyordu). Sonraki tarama yine
     /// çalışır. Ayrıca: açılışta, yarıda kalmış kayıtların geçici dosyaları silinir. Linux deneme programı ve Windows'ta dizin denetimi çağırır.
     /// </summary>
+    /// <summary>
+    /// 1.2.2: yalnızca bulutta duran dosyalar (OneDrive'ın "çevrimiçi" dosyaları: diskte yer kaplamaz) ve "Klasör" + boyut seçeneği.
+    /// </summary>
+    private static void Duzeltmeler122(Rapor r)
+    {
+        var yok = CancellationToken.None;
+        const uint Offline = 0x1000, Recall = 0x400000, RecallOpen = 0x40000;
+        r.Dogru((Dizin.BayrakOzellikten(false, 0x20 | Offline) & Dizin.BayrakBulut) != 0 && (Dizin.BayrakOzellikten(false, Recall) & Dizin.BayrakBulut) != 0 &&
+                (Dizin.BayrakOzellikten(false, RecallOpen) & Dizin.BayrakBulut) != 0 && (Dizin.BayrakOzellikten(false, 0x20) & Dizin.BayrakBulut) == 0 &&
+                (Dizin.BayrakOzellikten(true, 0x10 | Recall) & Dizin.BayrakBulut) == 0,
+            "bulut: çevrimdışı / istenince indirilen dosya işaretlenir; yerel dosya ve klasör işaretlenmez");
+
+        var d = new Dizin(64, 4096);
+        var c = d.Ekle(-1, "C:", true, 0, 0, 0x10);
+        var od = d.Ekle(c, "OneDrive", true, 0, 5, 0x10);
+        var bulut = d.Ekle(od, "film.mp4", false, 4_000_000_000, 1, 0x20 | Recall);
+        var yerel = d.Ekle(od, "not.txt", false, 1_000, 1, 0x20);
+        var buyukKl = d.Ekle(c, "Büyük kl", true, 0, 5, 0x10);
+        var buyukDosya = d.Ekle(buyukKl, "veri.bin", false, 2_000_000, 1, 0x20);
+        var kucukKl = d.Ekle(c, "Küçük kl", true, 0, 5, 0x10);
+        d.Ekle(kucukKl, "k.bin", false, 10, 1, 0x20);
+        d.ToplamlariHesapla();
+        r.Dogru(d.Toplam[od] == 1_000 && d.Kapladigi(bulut) == 0 && d.Kapladigi(yerel) == 1_000 && d.Kapladigi(od) == 1_000 && d.Boyut[bulut] == 4_000_000_000,
+            "bulut: klasör boyutu diskte kaplanan yer (bulut dosyası 0; kendi boyutu yine 4 GB) (" + d.Toplam[od].ToString(CultureInfo.InvariantCulture) + ")");
+        r.Esit(Siralayici.Yer(d, new[] { bulut, yerel }), 1_000L, "bulut: seçilenlerin kapladığı yer bulut dosyasını saymıyor");
+        var sira = Siralayici.Sirala(d, new[] { bulut, yerel }, Siralama.Boyut, azalan: true, yok, kaplanan: true);
+        var siraBoyut = Siralayici.Sirala(d, new[] { bulut, yerel }, Siralama.Boyut, azalan: true, yok);
+        r.Dogru(sira.SequenceEqual(new[] { yerel, bulut }) && siraBoyut.SequenceEqual(new[] { bulut, yerel }),
+            "bulut: klasörün içinde kaplanan yere göre sıralanıyor; aramada dosyanın kendi boyutuna göre");
+
+        // Kayıt: işaret korunuyor.
+        var onceki = Kayit.SeriNo;
+        var klasor = Path.Combine(Path.GetTempPath(), "relios-ara-birim122-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+        Directory.CreateDirectory(klasor);
+        try
+        {
+            Kayit.SeriNo = _ => 77;
+            var yol = Path.Combine(klasor, "dizin.bin");
+            Kayit.Kaydet(d, yol);
+            var b = Kayit.Oku(yol);
+            var bb = b?.Bul("C:\\OneDrive\\film.mp4") ?? -1;
+            var bk = b?.Bul("C:\\OneDrive") ?? -1;
+            r.Dogru(b is not null && bb >= 0 && (b.Bayrak[bb] & Dizin.BayrakBulut) != 0 && bk >= 0 && b.Toplam[bk] == 1_000,
+                "bulut: işaret ve klasör boyutu kayıttan okunan dizinde de");
+        }
+        finally
+        {
+            Kayit.SeriNo = onceki;
+            try
+            {
+                Directory.Delete(klasor, true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+
+        // Canlı: dosya indirilince (işaret kalkar) klasör boyutuna girer; yeri açılınca yeniden çıkar.
+        var oncekiListe = Tarayici.ListeleYerine;
+        var oz = 0x20u | Recall;
+        Tarayici.ListeleYerine = (y, hedef) =>
+        {
+            if (!string.Equals(y.TrimEnd('\\'), "C:\\OneDrive", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            hedef.Add(new Oge("film.mp4", oz, 4_000_000_000, 1));
+            hedef.Add(new Oge("not.txt", 0x20, 1_000, 1));
+            return true;
+        };
+        try
+        {
+            oz = 0x20;
+            var degisti = Merkez.KlasoruYenile(d, "C:\\OneDrive", new List<Oge>());
+            d.ToplamlariGuncelle();
+            var indi = degisti && (d.Bayrak[bulut] & Dizin.BayrakBulut) == 0 && d.Toplam[od] == 4_000_001_000;
+            oz = 0x20 | Offline;
+            degisti = Merkez.KlasoruYenile(d, "C:\\OneDrive", new List<Oge>());
+            d.ToplamlariGuncelle();
+            var cikti = degisti && (d.Bayrak[bulut] & Dizin.BayrakBulut) != 0 && d.Toplam[od] == 1_000;
+            r.Dogru(indi && cikti, "bulut, canlı: indirilince klasör boyutuna giriyor, yeri açılınca çıkıyor (indi: " + (indi ? "evet" : "HAYIR") + ", çıktı: " + (cikti ? "evet" : "HAYIR") + ")");
+        }
+        finally
+        {
+            Tarayici.ListeleYerine = oncekiListe;
+        }
+
+        // "Klasör" + boyut: klasörler kapladıkları yere göre süzülür (eskiden boyut seçeneği bütün klasörleri dışarıda bırakıyordu).
+        var q = new Sorgu("kl", Turler.Klasor) { EnAzBoyut = 1_000_000 };
+        var bulunan = d.Ara(q, yok);
+        r.Dogru(bulunan.Length == 1 && bulunan[0] == buyukKl, "seçenekler: \"Klasör\" + boyut büyük klasörü buluyor, küçüğü bulmuyor");
+        q = new Sorgu("kl") { EnAzBoyut = 1_000_000 };
+        r.Dogru(d.Ara(q, yok).Length == 0 && d.Ara(new Sorgu("veri") { EnAzBoyut = 1_000_000 }, yok).SequenceEqual(new[] { buyukDosya }),
+            "seçenekler: tür seçilmeden boyut seçeneği yalnızca dosyalara uygulanıyor (eskisi gibi)");
+    }
+
+    /// <summary>
+    /// 12 (1.2.2): elde tam dizin varken yapılan denetim taraması (açılışta, F5'te) sürerken kaydedilen dosya eldeki dizinde hemen bulunur
+    /// (eskiden tarama bitene kadar bekletiliyordu); tarama bitince yeni dizinde de. Gerçek dosya sisteminde, yavaşlatılmış taramayla.
+    /// </summary>
+    internal static void DenetimSurerkenCanli(Rapor r, string? gecici = null)
+    {
+        var kok = Path.Combine(gecici ?? Path.GetTempPath(), "relios-ara-denetim-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+        var aralik = Merkez.TaramaAraligi;
+        Merkez? m = null;
+        try
+        {
+            for (var i = 0; i < 60; i++)
+            {
+                Directory.CreateDirectory(Path.Combine(kok, "alt " + i.ToString(CultureInfo.InvariantCulture)));
+            }
+
+            File.WriteAllText(Path.Combine(kok, "radenetim eski.txt"), "e");
+            int Say(Dizin d, string s) => d.Ara(new Sorgu(s), CancellationToken.None).Length;
+            Merkez.TaramaAraligi = TimeSpan.FromHours(1);
+            m = new Merkez(new[] { kok });
+            _ = m.Baslat(kayittanYukle: false, kaydet: false);
+            r.Dogru(Bekle(() => m.Hazir && !m.Taraniyor, 60000) && Say(m.Dizin, "radenetim") == 1, "denetim sürerken: ilk tarama tamam");
+            // Canlı güncelleme Windows'un yollarıyla çalışır (Linux deneme programında yollar başka biçimde: orada yoklanıp atlanır).
+            File.WriteAllText(Path.Combine(kok, "radenetim yoklama.txt"), "y");
+            if (!Bekle(() => Say(m.Dizin, "radenetim") == 2, 5000))
+            {
+                r.Atlandi("denetim sürerken: bu ortamda canlı güncelleme çalışmıyor (taramasız değişiklik de dizine girmedi)");
+                return;
+            }
+
+            File.Delete(Path.Combine(kok, "radenetim yoklama.txt"));
+            r.Dogru(Bekle(() => Say(m.Dizin, "radenetim") == 1, 5000), "denetim sürerken: canlı güncelleme çalışıyor (yoklama dosyası girdi ve çıktı)");
+            var eski = m.Dizin;
+            Tarayici.KlasorBasina = () => Thread.Sleep(100);
+            var gorev = m.TaraAsync();
+            var basladi = Bekle(() => m.Taraniyor, 5000);
+            File.WriteAllText(Path.Combine(kok, "radenetim yeni.txt"), "y");
+            File.WriteAllText(Path.Combine(kok, "alt 3", "radenetim altta.txt"), "a");
+            var hemen = Bekle(() => Say(eski, "radenetim") == 3, 4000);
+            var surerken = m.Taraniyor && ReferenceEquals(m.Dizin, eski);
+            r.Dogru(basladi && hemen && surerken, "denetim sürerken: kaydedilen dosyalar eldeki dizinde tarama bitmeden bulunuyor (" +
+                                                  Say(eski, "radenetim").ToString(CultureInfo.InvariantCulture) + " dosya; tarama " + (surerken ? "sürüyordu" : "BİTMİŞTİ") + ")");
+            gorev.Wait(120000);
+            Tarayici.KlasorBasina = null;
+            r.Dogru(!ReferenceEquals(m.Dizin, eski) && Bekle(() => Say(m.Dizin, "radenetim") == 3, 5000), "denetim sürerken: tarama bitince yeni dizinde de (" +
+                                                                                                       Say(m.Dizin, "radenetim").ToString(CultureInfo.InvariantCulture) + " dosya)");
+            File.Delete(Path.Combine(kok, "radenetim yeni.txt"));
+            r.Dogru(Bekle(() => Say(m.Dizin, "radenetim") == 2, 5000), "denetim sonrası: silinen dosya dizinden çıkıyor (canlı güncelleme sürüyor)");
+        }
+        finally
+        {
+            Tarayici.KlasorBasina = null;
+            Merkez.TaramaAraligi = aralik;
+            m?.Dispose();
+            try
+            {
+                Directory.Delete(kok, true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+    }
+
     internal static void YarimTaramaHatasi(Rapor r, string? gecici = null)
     {
         var kok = Path.Combine(gecici ?? Path.GetTempPath(), "relios-ara-hata-" + Guid.NewGuid().ToString("N").Substring(0, 8));

@@ -633,7 +633,7 @@
         <ColumnDefinition Width="150"/>
       </Grid.ColumnDefinitions>
       <Image Source="{Binding Simge}" Width="16" Height="16" VerticalAlignment="Center" HorizontalAlignment="Left" SnapsToDevicePixels="True"/>
-      <TextBlock Grid.Column="1" Text="{Binding Ad}" TextTrimming="CharacterEllipsis" Foreground="{StaticResource Yazi1}" VerticalAlignment="Center" Margin="0,0,14,0"/>
+      <TextBlock Grid.Column="1" TextTrimming="CharacterEllipsis" Foreground="{StaticResource Yazi1}" VerticalAlignment="Center" Margin="0,0,14,0"><Run Text="{Binding Ad, Mode=OneWay}"/><Run Text="{Binding Not, Mode=OneWay}" Foreground="{StaticResource Yazi3}" FontSize="12"/></TextBlock>
       <TextBlock Grid.Column="2" Text="{Binding Klasor}" TextTrimming="CharacterEllipsis" Foreground="{StaticResource Yazi3}" VerticalAlignment="Center" Margin="0,0,14,0" FontSize="12.5"/>
       <TextBlock Grid.Column="3" Text="{Binding Boyut}" TextAlignment="Right" Foreground="{StaticResource Yazi2}" VerticalAlignment="Center" FontSize="12.5"/>
       <TextBlock Grid.Column="4" Text="{Binding Tarih}" TextAlignment="Right" Foreground="{StaticResource Yazi3}" VerticalAlignment="Center" FontSize="12.5"/>

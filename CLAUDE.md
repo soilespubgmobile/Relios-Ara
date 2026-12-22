@@ -17,6 +17,44 @@ Kullanıcıyla her zaman Türkçe konuş. Kısa ve doğrudan ol. Depo herkese a�
   kopyalasın), 7 (Geri Dönüşüm Kutusu'na gönder) istenmedi: yapma.
 - **20 Aralık 2026, 10:38: "sorunsuz kusursuz hatasız mı kapsamlı test et titizlikle incele"** (1.2.0 için; aşağıdaki 22 Aralık deviri).
   21 Aralık 01:09 "tamam dur", 22 Aralık 00:23 "Devam et".
+- **22 Aralık 2026, 01:44: "Githuba gönderince sonuçlara 24 saat sonra bakarsın"**: gönderdikten sonra koşu beklenmez, yoklanmaz.
+- **23 Aralık 2026, 01:16: "Tekrardan bak gözünden kaçan mantıksız düzeltilmesi gereken bişey varmı"; 01:33: "14 hariç hepsini düzelt"**
+  (ortak listeden Ara'nın maddeleri 4, 12, 13, 15-19; 14 = arama kutusundan Enter ilk sonucu açar: AYNEN KALSIN). Aşağıdaki 1.2.2 deviri.
+
+## DEVİR (23 Aralık 2026): Ara 1.2.2, dal `claude/project-thread-cgbonj`; önce bunu, sonra aşağıdaki 22 Aralık'ı oku
+Kullanıcı gözüyle yeniden bakıldı (kod okuması + bağımsız okuma); kullanıcıya verilen ortak listede (Kırp 1-11, Ara 12-19 ve 4) Ara'nın
+maddeleri. "14 hariç hepsini düzelt" → düzeltme: 1.2.2. **main'e ve yayına kullanıcı onaylamadan dokunma (1.1.0, 1.2.0, 1.2.1 için sorulan
+onay yanıtsız; "14 hariç" onay DEĞİL).** Zevk meselesi diye ayrıca sayılanlar (pencere boyutunu hatırlama, sıralamanın sıfırlanması, klasörler
+önce, Gezgin düğmesi, Esc) istenmedi: yapma.
+- **4 Sistem dosyaları seçimi görünüm başına** (`AnaPencere._sistemSecimi`: Dictionary<Gorunum, bool>): eskiden bir görünümde basılınca
+  hepsine geçiyordu (aramada "gizle" → Yer kaplayanlar toplamları eksik). Klasörlerde gezerken gizlenen varsa alt yazı
+  "N öğe · toplam X · gizlenenlerle Y".
+- **12 Denetim taraması sürerken değişiklikler hemen** (`Merkez.IsleBirKez`: yalnızca `!Hazir` iken bekletilir): eskiden açılıştaki / F5'teki
+  denetim bitene kadar (büyük diskte dakikalar) yeni kaydedilen dosya bulunmuyordu. Aynı değişiklikler bitince yeni dizine de uygulanır
+  (`_taramadaBekleyen`, değişmedi). "Sonuç yok" yazısına "Disk şu an denetleniyor: …" satırı (`Denetleniyor`; liste boşken denetim başlar /
+  biterse `DurumSaati` yazıyı yeniler).
+- **13 Kopyalarda hangi dosyalar aynı:** karşılaştırma sonucu her satırın adının yanında soluk not (`SonucSatiri.Not`, `SonucListesi.NotVerici`,
+  `AnaPencere.KopyaNotu`): "aynı içerik" (birden çok takım: "aynı içerik A / B"), "farklı içerik", "okunamadı", "bulutta, karşılaştırılmadı".
+- **15 "Klasör" + 100 MB+ / 1 GB+** (`Dizin.Ara`): tür Klasör seçiliyken boyut seçeneği klasörlere (toplamlarına) uygulanır; eskiden hep boştu.
+  Tür seçilmeden eskisi gibi yalnızca dosyalar. "Sonuç yok" yazısı Ara görünümünde açık seçenekleri söyler ("Açık seçenekler: Klasör · 1 GB+.").
+- **16 Kopyalar "Boyut" sütunu dosya boyutuna göre** (aynı boyutta fazladan kaplanan yere göre); eskiden fazladan kaplanan yere göre
+  sıralıyordu (sütun sırasız görünüyordu). Öntanımlı sıra da bu (Boyut ↓).
+- **17 Backspace boş arama kutusunda da üst klasöre** (`_kutuBosKaldi`): arama kutusundan Enter'la klasöre girilince odak kutuda kalıyor,
+  Backspace bir şey yapmıyordu. Klasör değiştiğinden beri kutuya yazıldıysa (süzgeç yazılıp silindiyse) çıkmaz (silerken kazara çıkılmasın).
+- **18 İlk tarama sürerken** Ara, Son değişenler ve Yer kaplayanlar > Dosyalar sayısına " · tarama sürüyor, liste eksik".
+- **19 Yalnızca bulutta duran dosyalar** (OneDrive "çevrimiçi"; öznitelik 0x1000 / 0x40000 / 0x400000, yalnızca dosya: `Dizin.BayrakBulut` = 16,
+  kayda girer): klasör toplamlarına 0 (klasör boyutu artık diskte kaplanan yer), Yer kaplayanlar > Dosyalar'da yok, klasörün içinde kaplanan
+  yere göre sıralı (`Siralayici.Sirala(kaplanan)`, `Dizin.Kapladigi`), adın yanında "bulutta" notu (bütün görünümlerde). Canlıda öznitelik
+  değişince (indirildi / yeri açıldı) işaret ve toplam güncellenir. Dosyanın kendi boyut sütunu eskisi gibi gerçek boyut.
+- **Denetimler:** birimde `Duzeltmeler122` (bulut işareti, toplam, sıra, kayıt, canlı; Klasör + boyut), gerçek dosya sisteminde
+  `DenetimSurerkenCanli` (yavaşlatılmış denetim taraması sürerken kaydedilen dosya eldeki dizinde; Linux deneme programında canlı güncelleme
+  çalışmadığı için orada atlanır; Windows'ta dizin denetimi çalıştırır). Pencerede yeni `Kontrol/PencereDenetimi122.cs` (deneme klasörü
+  `Relios Ara 122 <ek>`: kopyaların boyut sırası, çevrimdışı öznitelikli dosya) + eski denetimler yeni davranışa göre: görünüm başına
+  sistem seçimi, kopya notları, ilk taramada "liste eksik", denetim sürerken bulunan dosya ve yazı, boş kutuda Backspace.
+- Yerelde: tip denetimi geçti; Linux deneme programı 314 / 314 (1 atlandı: canlı güncelleme). **GitHub koşusu: gönderildi, sonucuna 24 saat
+  sonra bakılacak (kullanıcının isteği).** Eski kod yeni denetimleri derlemez (yeni işlevler), o yüzden "eski kodla düşüyor" sınanmadı; eski
+  davranışı doğrulayan eski denetim satırları yeni davranışa göre değiştirildi.
+- Bilinen: çevrimdışı özniteliği denetimde `File.SetAttributes(Offline)` ile konur (gerçek OneDrive değil). Kullanıcının bilgisayarında DENENMEDİ.
 
 ## DEVİR (22 Aralık 2026): Ara 1.2.1, dal `claude/project-thread-cgbonj`; önce bunu, sonra aşağıdaki 06:15'i oku
 Kullanıcı 1.2.0 için kapsamlı test ve titiz inceleme istedi. Yapılan: kodun tamamı yeniden okundu (üç bağımsız okuma + bu oturum), denetimlerin
@@ -55,7 +93,7 @@ yayına kullanıcı onaylamadan dokunma: 1.1.0 ve 1.2.0 için sorulan onay yanı
    dizin değişimi. Birimde `Duzeltmeler121`, `YerineKonanKlasorDenetimi`, `YarimTaramaHatasi`; dizin denetiminde gerçek diskte klasör ↔
    bağlantı, yerine konan klasör, uzun yol.
 - Bilerek yapılmayanlar (bilinen): yazıp çok hızlı ↓ sonra Enter bir şey yapmaz (güvenli taraf); büyük / küçük harfe duyarlı klasörde
-  "Build" / "build" aynı turda tek sayılır; boyutlar mantıksal boyut (OneDrive'da yalnızca çevrimiçi dosyalar, hard link'ler tam sayılır);
+  "Build" / "build" aynı turda tek sayılır; boyutlar mantıksal boyut (hard link'ler tam sayılır; OneDrive'ın çevrimiçi dosyaları 1.2.2'de 0);
   noktayla başlayan kullanıcı klasörleri sistem sayılır (tasarım).
 - Sınanamayanlar: kullanıcının bilgisayarı; %125 / %150 ölçek ve çok monitör; OneDrive; bilgisayar kapanırken kaydın yarıda kalması.
 - Yerelde: tip denetimi geçti; Linux deneme programı hepsi tamam.
@@ -144,8 +182,8 @@ onay yanıtsız kaldı, 1.2.0 için yeniden sorulacak.**
 - **Bekleyen: kullanıcının onayı** (main'e alma + 1.2.0 yayını soruldu). Onay gelirse: main bu dalın ucuna ileri sarılır (1.0.2 ve 1.1.0'ı
   da taşır), yayın etiketi `v1.2.0`, hedef `main`, başlık "Relios Ara 1.2.0"; yayını önceki sürümlerde kullanıcı kendisi açtı.
 - Kullanıcının bilgisayarında DENENMEDİ. Fare olayları (çift tık) denetimde benzetilir; klavye hem benzetilerek hem gerçek olaylarla denendi.
-- Bilinen, tasarım: sistem dosyaları seçimi yapıldıktan sonra "seçilmemiş" hâle dönülmez (Ara'da "göster" sonra "gizle" denince Yer
-  kaplayanlar da gizli kalır; düğme durumu söyler). Klasörlerde gezerken "Klasör" sütunu her satırda aynı yolu gösterir (süzünce farklı).
+- Bilinen, tasarım: sistem dosyaları seçimi yapıldıktan sonra "seçilmemiş" hâle dönülmez (1.2.2'de seçim görünüm başına: Ara'daki seçim
+  Yer kaplayanları değiştirmez). Klasörlerde gezerken "Klasör" sütunu her satırda aynı yolu gösterir (süzünce farklı).
 
 ## DEVİR (20 Aralık 2026, 01:40): Ara 1.1.0, dal `claude/project-thread-cgbonj`; önce bunu, sonra aşağıdaki 03:10'u oku
 Kullanıcı 20 Aralık 00:29: Ara'da hangi disklerin aranacağı seçilebilsin, "hata varsa da çöz"; "mantıklı ve sorunsuz kusursuz olsun",

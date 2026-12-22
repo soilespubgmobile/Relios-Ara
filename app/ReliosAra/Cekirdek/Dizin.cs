@@ -97,7 +97,10 @@ internal sealed class Sorgu
     /// <summary>Bu andan (FILETIME, UTC) önce değişenler gösterilmez; 0: tarihe bakılmaz.</summary>
     public long EnEskiZaman { get; set; }
 
-    /// <summary>Bundan küçük dosyalar ve bütün klasörler gösterilmez; 0: boyuta bakılmaz.</summary>
+    /// <summary>
+    /// Bundan küçük dosyalar gösterilmez; klasörler yalnızca tür "Klasör" iken, kapladıkları yer (içindekilerin toplamı) bundan küçük
+    /// değilse gösterilir. 0: boyuta bakılmaz.
+    /// </summary>
     public long EnAzBoyut { get; set; }
 
     /// <summary>Ters bölü içeren kelimeler (katlanmış): öğenin tam yolunda geçmeli (klasörde sonuna "\" eklenir).</summary>
@@ -160,6 +163,15 @@ internal sealed class Dizin
     public const byte BayrakSilindi = 2;
     public const byte BayrakBaglanti = 4;
     public const byte BayrakGizli = 8;
+
+    /// <summary>
+    /// Dosya yalnızca bulutta (OneDrive ve benzerleri: "çevrimiçi" dosya; açılınca indirilir): diskte yer kaplamaz. Klasör boyutlarına
+    /// (diskte kapladığı yer) katılmaz, "Yer kaplayanlar"da dosya olarak listelenmez.
+    /// </summary>
+    public const byte BayrakBulut = 16;
+
+    /// <summary>Windows'un "yalnızca bulutta / çevrimdışı" öznitelikleri: OFFLINE, RECALL_ON_OPEN, RECALL_ON_DATA_ACCESS.</summary>
+    public const uint BulutOzellikleri = 0x1000 | 0x40000 | 0x400000;
     private readonly object _yaz = new();
     private int _sayi;
     private long _surum;
@@ -301,6 +313,11 @@ internal sealed class Dizin
             b |= BayrakGizli; // gizli ya da sistem
         }
 
+        if (!klasor && (ozellik & BulutOzellikleri) != 0)
+        {
+            b |= BayrakBulut;
+        }
+
         return b;
     }
 
@@ -323,7 +340,7 @@ internal sealed class Dizin
             var uz = Math.Min(uzun, ushort.MaxValue);
             var i = Yer(uz);
             Array.Copy(kaynak, bas, Havuz, HavuzSayi, uz);
-            return Tamamla(i, ust, uz, boyut, zaman, (byte)(bayrak & (BayrakKlasor | BayrakBaglanti | BayrakGizli)));
+            return Tamamla(i, ust, uz, boyut, zaman, (byte)(bayrak & (BayrakKlasor | BayrakBaglanti | BayrakGizli | BayrakBulut)));
         }
     }
 
@@ -470,14 +487,21 @@ internal sealed class Dizin
     }
 
     /// <summary>Öğenin gizli (gizli ya da sistem) işaretini Windows'taki hâline getirir (program açıkken gizlendi ya da gösterildi).</summary>
-    public void GizliGuncelle(int i, bool gizli)
+    public void GizliGuncelle(int i, bool gizli) => BayrakGuncelle(i, BayrakGizli, gizli);
+
+    /// <summary>Gizli ya da "yalnızca bulutta" işaretini günceller (dosya gizlendi / gösterildi, bulut dosyası indirildi / yer açıldı).</summary>
+    public void BayrakGuncelle(int i, byte bayrak, bool var)
     {
         lock (_yaz)
         {
-            Bayrak[i] = gizli ? (byte)(Bayrak[i] | BayrakGizli) : (byte)(Bayrak[i] & ~BayrakGizli);
+            Bayrak[i] = var ? (byte)(Bayrak[i] | bayrak) : (byte)(Bayrak[i] & ~bayrak);
             Interlocked.Increment(ref _surum);
         }
     }
+
+    /// <summary>Öğenin diskte kapladığı yer: klasörde içindekilerin toplamı, yalnızca bulutta duran dosyada 0, öbür dosyada boyutu.</summary>
+    public long Kapladigi(int i) =>
+        (Bayrak[i] & BayrakKlasor) != 0 ? Toplam[i] : (Bayrak[i] & BayrakBulut) != 0 ? 0 : Boyut[i];
 
     /// <summary>Öğeyi (klasörse içindekilerle birlikte) silinmiş işaretler.</summary>
     public void Sil(int i)
@@ -563,8 +587,9 @@ internal sealed class Dizin
                 }
 
                 canli++;
-                if ((Bayrak[i] & BayrakKlasor) == 0)
+                if ((Bayrak[i] & (BayrakKlasor | BayrakBulut)) == 0)
                 {
+                    // Yalnızca bulutta duran dosya diskte yer kaplamaz: klasör boyutu diskte kaplanan yerdir (Gezgin'deki "diskteki boyut").
                     toplam[i] = Boyut[i];
                 }
 
@@ -721,8 +746,12 @@ internal sealed class Dizin
         var kat = KatHavuz;
         var boyut = Boyut;
         var zaman = Zaman;
+        var toplam = Toplam;
         n = Math.Min(n, Math.Min(Math.Min(bayrak.Length, tur.Length), Math.Min(Math.Min(adBas.Length, adUzun.Length), ust.Length)));
-        n = Math.Min(n, Math.Min(boyut.Length, zaman.Length));
+        n = Math.Min(n, Math.Min(Math.Min(boyut.Length, zaman.Length), toplam.Length));
+        // Yalnızca klasörler istenirken boyut sınırı klasörün kapladığı yere (içindekilerin toplamı) uygulanır; öbür türlerde klasörler
+        // boyut sınırıyla gösterilmez (eskiden "Klasör" + "100 MB+" hiçbir zaman sonuç vermiyordu).
+        var klasorBoyutu = q.Tur == Turler.Klasor;
         const int Dilim = 1 << 15;
         var dilimSayisi = (n + Dilim - 1) / Dilim;
         var sonuclar = new List<int>[dilimSayisi];
@@ -755,7 +784,7 @@ internal sealed class Dizin
                     continue;
                 }
 
-                if ((q.EnAzBoyut > 0 && (klasor || boyut[i] < q.EnAzBoyut)) || (q.EnEskiZaman != 0 && zaman[i] < q.EnEskiZaman))
+                if ((q.EnAzBoyut > 0 && (klasor ? !klasorBoyutu || toplam[i] < q.EnAzBoyut : boyut[i] < q.EnAzBoyut)) || (q.EnEskiZaman != 0 && zaman[i] < q.EnEskiZaman))
                 {
                     continue;
                 }
@@ -783,8 +812,8 @@ internal sealed class Dizin
             sonuclar[d] = l;
         });
         iptal.ThrowIfCancellationRequested();
-        var toplam = sonuclar.Sum(x => x?.Count ?? 0);
-        var dizi = new int[toplam];
+        var adet = sonuclar.Sum(x => x?.Count ?? 0);
+        var dizi = new int[adet];
         var k = 0;
         foreach (var l in sonuclar)
         {

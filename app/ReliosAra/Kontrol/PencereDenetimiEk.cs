@@ -241,9 +241,12 @@ internal static partial class Denetimler
         return true;
     }
 
-    private static long Yer(Dizin d, int i) => d.Klasor(i) ? d.Toplam[i] : d.Boyut[i];
+    /// <summary>Diskte kapladığı yer (ürünün işlevinden bağımsız hesap): klasörde toplam, yalnızca bulutta duran dosyada 0.</summary>
+    private static long Yer(Dizin d, int i) => d.Klasor(i) ? d.Toplam[i] : (d.Bayrak[i] & Dizin.BayrakBulut) != 0 ? 0 : d.Boyut[i];
 
-    private static string GezginSonucu(int sayi, long toplam) => Bicim.Sayi(sayi) + " öğe · toplam " + Bicim.Boyut(toplam);
+    /// <summary>Klasörlerde gezerken alttaki yazı; sistem öğeleri gizliyse gizlenenlerle birlikte toplam da.</summary>
+    private static string GezginSonucu(int sayi, long toplam, long gizlenen = 0) =>
+        Bicim.Sayi(sayi) + " öğe · toplam " + Bicim.Boyut(toplam) + (gizlenen > 0 ? " · gizlenenlerle " + Bicim.Boyut(toplam + gizlenen) : "");
 
     /// <summary>Sütun başlığının yazısı ("Ad", sıralanan sütunda "Ad  ↑" / "Ad  ↓").</summary>
     private static string BaslikYazisi(AnaPencere w, Siralama s) => (w.SiralamaDugmesi(s).Content as TextBlock)?.Text ?? "";
@@ -294,6 +297,27 @@ internal static partial class Denetimler
         var arama = w.Sonuclar.Count > 0 ? Bicim.Sayi(w.Sonuclar.Count) + " sonuç" : w.BosMetni.Replace("\n", " ");
         r.Dogru(w.Sonuclar.Count > 0 || w.BosMetni == "Henüz bulunamadı; " + disk + " diski taranıyor…" || m.Hazir, "ilk tarama: sürerken arama yapılıyor (" + arama + ")");
         await YazAsync(w, "");
+
+        // 18 (1.2.2): ilk tarama sürerken son değişenler ve en büyük dosyalar listesi eksiktir: yazısı bunu söyler (eskiden "En son değişen
+        // 1.000 dosya" diyerek tam liste gibi görünüyordu). Tarama bitince bu ek yazı kalkar (aşağıda, tarama bittikten sonra).
+        foreach (var (g, bas) in new[] { (Gorunum.SonDegisenler, "En son değişen "), (Gorunum.YerKaplayanlar, "En büyük ") })
+        {
+            w.GorunumDugmesi(g);
+            await Bitsin(w);
+            if (g == Gorunum.YerKaplayanlar)
+            {
+                w.BoyutTuruSec(false);
+                await Bitsin(w);
+            }
+
+            var yazi = w.SonucMetni;
+            var hazir = m.Hazir;
+            r.Dogru((yazi.StartsWith(bas, StringComparison.Ordinal) && yazi.EndsWith(" dosya · tarama sürüyor, liste eksik", StringComparison.Ordinal)) || hazir,
+                "ilk tarama: " + (g == Gorunum.SonDegisenler ? "son değişenler" : "en büyük dosyalar") + " listesinin eksik olduğu yazıyor (" + yazi + ")");
+        }
+
+        w.GorunumDugmesi(Gorunum.Ara);
+        await Bitsin(w);
         w.GorunumDugmesi(Gorunum.Kopyalar);
         await Bitsin(w);
         var kopya = w.BosMetni;
@@ -312,6 +336,7 @@ internal static partial class Denetimler
                        (geldi ? Bicim.Sayi(w.Sonuclar.Count) + " öğe" : "yazı: " + w.BosMetni.Replace("\n", " ") + "; tarama " + (bitti ? "bitti" : "bitmedi")) + ")");
         w.BoyutTuruSec(false);
         await Bitsin(w);
+        r.Dogru(System.Text.RegularExpressions.Regex.IsMatch(w.SonucMetni, @"^En büyük [\d.]+ dosya$"), "tarama bitince \"liste eksik\" yazısı kalkıyor (" + w.SonucMetni + ")");
         w.GorunumDugmesi(Gorunum.Ara);
         await Bitsin(w);
     }
@@ -410,7 +435,7 @@ internal static partial class Denetimler
             d = w.Sonuclar.Dizin!;
             var beklenenAdlar = "sıra|dolu|açık|derin|zincir" + (u.BaglantiVar ? "|rauc bağlantı" : "");
             var gorunenToplam = UcDeneme.Toplam - UcDeneme.SakliBoyut;
-            r.Dogru(string.Join("|", Adlar(w)) == beklenenAdlar && w.SonucMetni == GezginSonucu(u.BaglantiVar ? 6 : 5, gorunenToplam) &&
+            r.Dogru(string.Join("|", Adlar(w)) == beklenenAdlar && w.SonucMetni == GezginSonucu(u.BaglantiVar ? 6 : 5, gorunenToplam, UcDeneme.SakliBoyut) &&
                     w.SistemMetni == "1 sistem öğesi gizli (" + Bicim.Boyut(UcDeneme.SakliBoyut) + ") · göster",
                 "klasörün içi (üçüncü deneme klasörü): içindekiler, sıra, toplam ve gizlenen öğe (" + string.Join("|", Adlar(w)) + "; " + w.SonucMetni + "; \"" + w.SistemMetni + "\")");
             var ucNo = d.Bul(u.Kok);
@@ -855,9 +880,10 @@ internal static partial class Denetimler
         }
 
         var toplam = beklenen.Sum(i => Yer(d, i));
-        if (w.SonucMetni != GezginSonucu(beklenen.Length, toplam))
+        var gizlenenYer = ayir && hepsi.Length > beklenen.Length ? hepsi.Sum(i => Yer(d, i)) - toplam : 0;
+        if (w.SonucMetni != GezginSonucu(beklenen.Length, toplam, gizlenenYer))
         {
-            return "sonuç yazısı \"" + w.SonucMetni + "\", beklenen \"" + GezginSonucu(beklenen.Length, toplam) + "\"";
+            return "sonuç yazısı \"" + w.SonucMetni + "\", beklenen \"" + GezginSonucu(beklenen.Length, toplam, gizlenenYer) + "\"";
         }
 
         var gizli = hepsi.Length - beklenen.Length;

@@ -12,7 +12,8 @@ internal enum Siralama
 /// <summary>Sonuçların sıralanması ve "son değişenler" süzgeci (arayüzden bağımsız; birim denetimleri sınar).</summary>
 internal static class Siralayici
 {
-    internal static int[] Sirala(Dizin d, int[] sonuc, Siralama s, bool azalan, CancellationToken iptal)
+    /// <param name="kaplanan">Boyuta göre sıralarken diskte kaplanan yer alınır (yalnızca bulutta duran dosya 0): "Yer kaplayanlar" için.</param>
+    internal static int[] Sirala(Dizin d, int[] sonuc, Siralama s, bool azalan, CancellationToken iptal, bool kaplanan = false)
     {
         if (sonuc.Length < 2)
         {
@@ -29,7 +30,7 @@ internal static class Siralayici
                 for (var k = 0; k < sonuc.Length; k++)
                 {
                     var i = sonuc[k];
-                    anahtar[k] = d.Klasor(i) ? toplam[i] : boyut[i];
+                    anahtar[k] = kaplanan ? d.Kapladigi(i) : d.Klasor(i) ? toplam[i] : boyut[i];
                 }
 
                 Array.Sort(anahtar, sonuc);
@@ -212,12 +213,10 @@ internal static class Siralayici
     /// <summary>Öğelerin kapladığı yer: dosyanın boyutu, klasörün içindekilerin toplamı (iç içe öğeler verilirse üst üste sayılır).</summary>
     internal static long Yer(Dizin d, int[] ogeler)
     {
-        var toplam = d.Toplam;
-        var boyut = d.Boyut;
         long yer = 0;
         foreach (var i in ogeler)
         {
-            yer += d.Klasor(i) ? toplam[i] : boyut[i];
+            yer += d.Kapladigi(i);
         }
 
         return yer;

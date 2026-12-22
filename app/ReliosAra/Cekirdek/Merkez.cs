@@ -630,11 +630,15 @@ internal sealed class Merkez : IDisposable
         {
             klasorler = _bekleyen.OrderBy(k => k.Length).ToList();
             _bekleyen.Clear();
-            if (Taraniyor || !Hazir)
+            if (!Hazir)
             {
-                // Tarama bitince yeni dizine uygulanır (ya da tarama zaten görür).
+                // İlk tarama (ya da yarım kalmış ilk taramanın sürdürülmesi): tarama zaten görür, kalanlar bitince uygulanır.
                 klasorler.Clear();
             }
+
+            // Denetim taraması sürerken (elde tam bir dizin varken: açılışta, F5'te) değişiklikler eldeki dizine de hemen uygulanır: eskiden
+            // tarama bitene kadar (büyük diskte dakikalar) bekletiliyor, o sırada kaydedilen dosya aramada bulunmuyordu. Tarama yeni dizini
+            // ayrı kurar; aynı değişiklikler bitince yeni dizine de uygulanır (_taramadaBekleyen).
         }
 
         if (GuncellemeBekliyor && !Taraniyor && (!_sonTaramaSaati.IsRunning || _sonTaramaSaati.Elapsed >= TaramaAraligi))
@@ -748,12 +752,17 @@ internal sealed class Merkez : IDisposable
                     degisti = true;
                 }
 
-                // Gizlendi ya da gösterildi: aramadaki sistem dosyası süzgeci bu işarete bakar.
-                var gizli = (Dizin.BayrakOzellikten(o.Klasor, o.Ozellik) & Dizin.BayrakGizli) != 0;
-                if (gizli != ((d.Bayrak[c] & Dizin.BayrakGizli) != 0))
+                // Gizlendi ya da gösterildi (aramadaki sistem dosyası süzgeci bu işarete bakar); bulut dosyası indirildi ya da yeri açıldı
+                // (klasör boyutları diskte kaplanan yerdir).
+                var yeniBayrak = Dizin.BayrakOzellikten(o.Klasor, o.Ozellik);
+                foreach (var b in new[] { Dizin.BayrakGizli, Dizin.BayrakBulut })
                 {
-                    d.GizliGuncelle(c, gizli);
-                    degisti = true;
+                    var acik = (yeniBayrak & b) != 0;
+                    if (acik != ((d.Bayrak[c] & b) != 0))
+                    {
+                        d.BayrakGuncelle(c, b, acik);
+                        degisti = true;
+                    }
                 }
 
                 continue;

@@ -36,6 +36,7 @@ internal static class DizinDenetimleri
         YarimTarama(r);
         BirimDenetimleri.EskiKayit(r, UzunAd(Path.GetTempPath()));
         BirimDenetimleri.YarimTaramaHatasi(r, UzunAd(Path.GetTempPath()));
+        BirimDenetimleri.DenetimSurerkenCanli(r, UzunAd(Path.GetTempPath()));
         TamDisk(r);
     }
 

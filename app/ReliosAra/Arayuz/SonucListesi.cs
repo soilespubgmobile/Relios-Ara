@@ -1,13 +1,16 @@
 using System.Collections;
 using System.Collections.Specialized;
+using System.ComponentModel;
 using System.Windows.Media;
 using ReliosAra.Cekirdek;
 
 namespace ReliosAra.Arayuz;
 
 /// <summary>Bir sonuç satırı (yalnızca ekranda görünen satırlar için oluşturulur).</summary>
-public sealed class SonucSatiri
+public sealed class SonucSatiri : INotifyPropertyChanged
 {
+    private string _not = "";
+
     internal SonucSatiri(int kusak, int sira, int no, string ad, string klasor, string boyut, string tarih, ImageSource? simge, bool klasorMu)
     {
         Kusak = kusak;
@@ -36,6 +39,29 @@ public sealed class SonucSatiri
     public ImageSource? Simge { get; }
 
     public bool KlasorMu { get; }
+
+    /// <summary>
+    /// Adın yanında soluk yazılan kısa not ("bulutta", kopyalarda "aynı içerik A"…); yoksa boş. Yazıldığı gibi gösterilir (başında
+    /// ayırıcıyla).
+    /// </summary>
+    public string Not
+    {
+        get => _not;
+        internal set
+        {
+            var yeni = string.IsNullOrEmpty(value) ? "" : "   · " + value;
+            if (yeni != _not)
+            {
+                _not = yeni;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Not)));
+            }
+        }
+    }
+
+    /// <summary>Notun kendisi (ayırıcısız).</summary>
+    internal string NotMetni => _not.Length == 0 ? "" : _not.Substring(5);
+
+    public event PropertyChangedEventHandler? PropertyChanged;
 
     /// <summary>Tam yol (kökte diskin kendisi: "C:\\").</summary>
     public string Yol => Klasor.Length == 0 ? Ad : Klasor.EndsWith("\\", StringComparison.Ordinal) ? Klasor + Ad : Klasor + "\\" + Ad;
@@ -71,6 +97,29 @@ internal sealed class SonucListesi : IList, INotifyCollectionChanged
 
     public int[] Sonuclar => _sonuc;
 
+    /// <summary>Öğeye özel not (kopyalarda karşılaştırma sonucu); null: yalnızca öğenin kendi notu ("bulutta").</summary>
+    internal Func<int, string?>? NotVerici { get; set; }
+
+    /// <summary>Notu değişmiş olabilecek, oluşturulmuş satırların notları yeniden yazılır (liste yenilenmeden).</summary>
+    public void NotlariYenile()
+    {
+        foreach (var s in _onbellek.Values)
+        {
+            s.Not = NotBul(s.No);
+        }
+    }
+
+    private string NotBul(int i)
+    {
+        var d = _d;
+        if (d is null || i < 0 || i >= d.Bayrak.Length)
+        {
+            return "";
+        }
+
+        return NotVerici?.Invoke(i) ?? ((d.Bayrak[i] & Dizin.BayrakBulut) != 0 ? "bulutta" : "");
+    }
+
     public void Ayarla(Dizin? d, int[] sonuc)
     {
         _d = d;
@@ -102,6 +151,7 @@ internal sealed class SonucListesi : IList, INotifyCollectionChanged
         var ad = d.Ad(i);
         var boyut = klasor ? (d.Toplam[i] > 0 ? Bicim.Boyut(d.Toplam[i]) : "") : Bicim.Boyut(d.Boyut[i]);
         s = new SonucSatiri(_kusak, sira, i, d.Ust[i] < 0 ? ad + "\\" : ad, d.KlasorYolu(i), boyut, Bicim.Tarih(d.Zaman[i]), Kabuk.Simge(ad, klasor), klasor);
+        s.Not = NotBul(i);
         if (_onbellek.Count > 2000)
         {
             _onbellek.Clear();
