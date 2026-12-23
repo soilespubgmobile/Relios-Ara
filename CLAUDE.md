@@ -51,8 +51,13 @@ onay yanıtsız; "14 hariç" onay DEĞİL).** Zevk meselesi diye ayrıca sayıla
   çalışmadığı için orada atlanır; Windows'ta dizin denetimi çalıştırır). Pencerede yeni `Kontrol/PencereDenetimi122.cs` (deneme klasörü
   `Relios Ara 122 <ek>`: kopyaların boyut sırası, çevrimdışı öznitelikli dosya) + eski denetimler yeni davranışa göre: görünüm başına
   sistem seçimi, kopya notları, ilk taramada "liste eksik", denetim sürerken bulunan dosya ve yazı, boş kutuda Backspace.
-- Yerelde: tip denetimi geçti; Linux deneme programı 314 / 314 (1 atlandı: canlı güncelleme). **GitHub koşusu: gönderildi, sonucuna 24 saat
-  sonra bakılacak (kullanıcının isteği).** Eski kod yeni denetimleri derlemez (yeni işlevler), o yüzden "eski kodla düşüyor" sınanmadı; eski
+- Yerelde: tip denetimi geçti; Linux deneme programı 314 / 314 (1 atlandı: canlı güncelleme). **43ffeef, koşu 51190730789
+  (workflow_dispatch; GitHub sırasında ~80 dk bekledi): iki Windows'ta yeşil**, hiçbir denetim atlanmadı. Dizin denetiminde
+  `DenetimSurerkenCanli` iki makinede geçti (3 dosya tarama sürerken bulundu). Pencerede 12'nin yazısı win10'da görüldü; win11'de denetim
+  pencere denetimi bitmeden sona erdi (bilgi satırı; dosya bulundu). `11-kopyalar` ekran görüntüsü: notlar adın yanında soluk, düzgün.
+  Exe 564.224 bayt, SHA-256 `0862c177bc5c2c55b0e1848f522350ff8d015db7a0e8b03a735a7c6bfd9e1cc3`, dosya sürümü 1.2.2.0; kullanıcıya
+  `Relios-Ara-1.2.2.exe` adıyla verildi. Küçük görünüm kusuru (düzeltilmedi): gizlenen çok küçükse "toplam 2,3 MB · gizlenenlerle 2,3 MB"
+  (yuvarlanınca aynı) yazıyor. **Bekleyen: main / yayın onayı.** Eski kod yeni denetimleri derlemez (yeni işlevler), o yüzden "eski kodla düşüyor" sınanmadı; eski
   davranışı doğrulayan eski denetim satırları yeni davranışa göre değiştirildi.
 - Bilinen: çevrimdışı özniteliği denetimde `File.SetAttributes(Offline)` ile konur (gerçek OneDrive değil). Kullanıcının bilgisayarında DENENMEDİ.
 
